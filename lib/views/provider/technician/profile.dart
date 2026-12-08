@@ -15,6 +15,7 @@ import 'package:repairlink/views/provider/technician/profile/custrev.dart';
 import 'package:repairlink/views/provider/technician/profile/repairhist.dart';
 import 'package:repairlink/views/provider/technician/profile/shopinv.dart';
 import 'package:repairlink/views/provider/technician/profile/sar.dart';
+import 'package:repairlink/views/provider/technician/profile/servicearea.dart';
 
 /// Technician profile tab: avatar, contact, stats, "My work" and log out.
 class TechProfile extends StatelessWidget {
@@ -96,25 +97,6 @@ class TechProfile extends StatelessWidget {
           style: const TextStyle(color: Colors.white70),
         ),
         const SizedBox(height: 8),
-
-        // Specialty + verification
-        // TODO: read both from the technician's Firestore profile.
-        const Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              techSpecialty,
-              style: TextStyle(color: Colors.tealAccent, fontSize: 13),
-            ),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 6),
-              child: Text('·', style: TextStyle(color: Colors.white54)),
-            ),
-            _VerifiedBadge(verified: techVerified),
-          ],
-        ),
-        const SizedBox(height: 14),
-
         // Edit profile
         Center(
           child: OutlinedButton(
@@ -202,7 +184,14 @@ class TechProfile extends StatelessWidget {
               _WorkTile(
                 icon: Icons.location_on_outlined,
                 title: 'Service area',
-                onTap: () => showComingSoon(context, 'Service area'),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const ServiceAreaPage(),
+                    ),
+                  );
+                },
               ),
             ],
           ),

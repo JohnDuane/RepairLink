@@ -814,6 +814,49 @@ final List<ShopReview> shopReviewsCollection = [
 // TECHNICIAN SIDE
 // ===========================================================================
 
+
+// ---------------------------------------------------------------------------
+// COLLECTION: Technician Service Area Defaults
+// ---------------------------------------------------------------------------
+const String techServiceAddress = 'Sample Street, Barangay';
+const String techServiceCity = 'Davao City';
+const List<String> techTravelDistances = ['3 km', '5 km', '10 km', '15 km'];
+const String techSelectedDistance = '5 km';
+const String techOpenDays = 'Mon to Sat';
+const String techOpenHours = '9 AM to 6 PM';
+
+
+// ---------------------------------------------------------------------------
+// COLLECTION: Technician Services & Rates Defaults
+// ---------------------------------------------------------------------------
+const String techDescription = 
+    'I specialize in fixing smartphone screens, battery replacements, '
+    'and water damage. With over 5 years of experience, I guarantee quality '
+    'work and fast turnaround times.';
+
+const List<String> techSelectedSpecialties = ['Phone repair', 'Tablets'];
+const List<String> techAvailableDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const String techDefaultWarranty = '30 days';
+const int techOpeningHour = 9;
+const int techClosingHour = 18;
+
+const List<String> techSpecialtyOptions = [
+  'Phone repair',
+  'Tablets',
+  'Laptops',
+  'Aircon',
+  'Appliances',
+];
+
+const List<String> techWarrantyOptions = [
+  '7 days',
+  '14 days',
+  '30 days',
+  '60 days',
+  '90 days',
+  'No warranty',
+];
+
 // ---------------------------------------------------------------------------
 // COLLECTION: technicianJobs
 // These are repairs assigned to an independent technician.

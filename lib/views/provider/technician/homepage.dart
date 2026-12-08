@@ -126,23 +126,6 @@ class _Dashboard extends StatelessWidget {
         ),
         const SizedBox(height: 24),
 
-        // Status tiles
-        Row(
-          children: [
-            for (var i = 0; i < techStatusCounts.length; i++) ...[
-              if (i > 0) const SizedBox(width: 8),
-              Expanded(
-                child: StatBox(
-                  label: techStatusCounts[i].$1,
-                  count: techStatusCounts[i].$2,
-                  accentTop: true,
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 16),
-
         // Earnings
         const _EarningsCard(
           amount: techEarningsThisMonth,

@@ -81,23 +81,6 @@ class _Dashboard extends StatelessWidget {
         ),
         const SizedBox(height: 24),
 
-        // Status tiles
-        Row(
-          children: [
-            for (var i = 0; i < customerStatusCounts.length; i++) ...[
-              if (i > 0) const SizedBox(width: 8),
-              Expanded(
-                child: StatBox(
-                  label: customerStatusCounts[i].$1,
-                  count: customerStatusCounts[i].$2,
-                  accentTop: true,
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 24),
-
         // Active repairs
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -1,6 +1,4 @@
-
 import 'package:flutter/material.dart';
-
 import 'package:repairlink/components/common/app_buttons.dart';
 import 'package:repairlink/components/common/app_chips.dart';
 import 'package:repairlink/components/common/app_dashed_button.dart';
@@ -9,6 +7,18 @@ import 'package:repairlink/data/dummy_data.dart';
 import 'package:repairlink/theme/app_colors.dart';
 import 'package:repairlink/utils/snackbars.dart';
 
+const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/// "9:00 AM"
+String _formatTime(TimeOfDay time) {
+  final hour = time.hourOfPeriod == 0 ? 12 : time.hourOfPeriod;
+  final minute = time.minute.toString().padLeft(2, '0');
+  final period = time.period == DayPeriod.am ? 'AM' : 'PM';
+  return '$hour:$minute $period';
+}
+
+/// Technician "Services and rates" page: shop photo, specialties,
+/// description, default warranty and availability.
 class TechnicianServicesRates extends StatefulWidget {
   const TechnicianServicesRates({super.key});
 
@@ -17,276 +27,78 @@ class TechnicianServicesRates extends StatefulWidget {
       _TechnicianServicesRatesState();
 }
 
-class _TechnicianServicesRatesState
-    extends State<TechnicianServicesRates> {
-  final TextEditingController _descriptionController =
-      TextEditingController();
-
-  // Available specialties.
-  final List<String> _specialties = [
-    'Phone repair',
-    'Tablets',
-    'Laptops',
-    'Aircon',
-    'Appliances',
-  ];
-
-  // Selected specialties.
-  late List<String> _selectedSpecialties;
-
-  // Available days.
-  final List<String> _weekdays = [
-    'Mon',
-    'Tue',
-    'Wed',
-    'Thu',
-    'Fri',
-    'Sat',
-    'Sun',
-  ];
-
-  // Default availability: Monday to Friday.
-  final List<String> _selectedDays = [
-    'Mon',
-    'Tue',
-    'Wed',
-    'Thu',
-    'Fri',
-  ];
-
-  // Warranty options.
-  final List<String> _warrantyOptions = [
-    'No warranty',
-    '7 days',
-    '14 days',
-    '30 days',
-    '60 days',
-    '90 days',
-    '180 days',
-    '1 year',
-  ];
-
-  String _selectedWarranty = '30 days';
-
-  TimeOfDay _openingTime = const TimeOfDay(hour: 9, minute: 0);
-  TimeOfDay _closingTime = const TimeOfDay(hour: 18, minute: 0);
-
-  bool _isSaving = false;
-
-  @override
-  void initState() {
-    super.initState();
-
-    // Reuse the existing technician dummy specialty.
-    _selectedSpecialties = [techSpecialty];
-  }
+class _TechnicianServicesRatesState extends State<TechnicianServicesRates> {
+  // TODO: load these from the technician's Firestore profile.
+  final _descriptionCon = TextEditingController(text: techDescription);
+  final Set<String> _specialties = {...techSelectedSpecialties};
+  final Set<String> _days = {...techAvailableDays};
+  String _warranty = techDefaultWarranty;
+  TimeOfDay _opens = const TimeOfDay(hour: techOpeningHour, minute: 0);
+  TimeOfDay _closes = const TimeOfDay(hour: techClosingHour, minute: 0);
 
   @override
   void dispose() {
-    _descriptionController.dispose();
+    _descriptionCon.dispose();
     super.dispose();
   }
 
-  // ------------------------------------------------------------
-  // HELPERS
-  // ------------------------------------------------------------
-
-  String _formatTime(TimeOfDay time) {
-    final hour = time.hourOfPeriod == 0
-        ? 12
-        : time.hourOfPeriod;
-
-    final minute = time.minute.toString().padLeft(2, '0');
-    final period = time.period == DayPeriod.am ? 'AM' : 'PM';
-
-    return '$hour:$minute $period';
+  /// Adds the value if it's missing, removes it if it's there.
+  void _toggle(Set<String> selected, String value) {
+    setState(() {
+      if (!selected.remove(value)) selected.add(value);
+    });
   }
 
   Future<void> _pickTime({required bool isOpening}) async {
-    final selected = await showTimePicker(
+    FocusScope.of(context).unfocus();
+
+    final picked = await showTimePicker(
       context: context,
-      initialTime: isOpening ? _openingTime : _closingTime,
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.dark(
-              primary: Colors.teal,
-              surface: AppColors.card,
-              onSurface: Colors.white,
-            ),
+      initialTime: isOpening ? _opens : _closes,
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: Colors.teal,
+            surface: AppColors.card,
           ),
-          child: child!,
-        );
-      },
+        ),
+        child: child!,
+      ),
     );
 
-    if (selected == null || !mounted) return;
+    if (picked == null || !mounted) return;
 
     setState(() {
       if (isOpening) {
-        _openingTime = selected;
+        _opens = picked;
       } else {
-        _closingTime = selected;
+        _closes = picked;
       }
     });
   }
 
-  void _toggleSpecialty(String specialty) {
-    setState(() {
-      if (_selectedSpecialties.contains(specialty)) {
-        _selectedSpecialties.remove(specialty);
-      } else {
-        _selectedSpecialties.add(specialty);
-      }
-    });
-  }
+  void _save() {
+    FocusScope.of(context).unfocus();
 
-  void _toggleDay(String day) {
-    setState(() {
-      if (_selectedDays.contains(day)) {
-        _selectedDays.remove(day);
-      } else {
-        _selectedDays.add(day);
-      }
-    });
-  }
-
-  Future<void> _saveChanges() async {
-    if (_selectedSpecialties.isEmpty) {
-      showAppSnack(
-        context,
-        'Please select at least one specialty.',
-      );
+    if (_specialties.isEmpty) {
+      showAppSnack(context, 'Select at least one specialty.');
+      return;
+    }
+    if (_days.isEmpty) {
+      showAppSnack(context, 'Select at least one available day.');
       return;
     }
 
-    if (_selectedDays.isEmpty) {
-      showAppSnack(
-        context,
-        'Please select at least one available day.',
-      );
+    final opensAt = _opens.hour * 60 + _opens.minute;
+    final closesAt = _closes.hour * 60 + _closes.minute;
+    if (closesAt <= opensAt) {
+      showAppSnack(context, 'Closing time must be after opening time.');
       return;
     }
 
-    final openingMinutes =
-        _openingTime.hour * 60 + _openingTime.minute;
-    final closingMinutes =
-        _closingTime.hour * 60 + _closingTime.minute;
-
-    if (openingMinutes >= closingMinutes) {
-      showAppSnack(
-        context,
-        'Closing time must be later than opening time.',
-      );
-      return;
-    }
-
-    setState(() => _isSaving = true);
-
-    try {
-      // TODO: Save the following data to the technician's
-      // Firestore profile:
-      //
-      // shopPhotoUrl
-      // specialties: _selectedSpecialties
-      // description: _descriptionController.text.trim()
-      // warranty: _selectedWarranty
-      // availability: _selectedDays
-      // openingTime: _formatTime(_openingTime)
-      // closingTime: _formatTime(_closingTime)
-
-      await Future.delayed(const Duration(milliseconds: 400));
-
-      if (!mounted) return;
-
-      showAppSnack(context, 'Services and rates updated.');
-    } finally {
-      if (mounted) {
-        setState(() => _isSaving = false);
-      }
-    }
+    // TODO: save everything to the technician's Firestore profile.
+    showAppSnack(context, 'Changes saved.');
   }
-
-  // ------------------------------------------------------------
-  // REUSABLE WIDGETS
-  // ------------------------------------------------------------
-
-  Widget _fieldContainer({required Widget child}) {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.white12),
-      ),
-      child: child,
-    );
-  }
-
-  Widget _timeField({
-    required String label,
-    required TimeOfDay time,
-    required VoidCallback onTap,
-  }) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white54,
-              fontSize: 11,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Material(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(9),
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(9),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 11,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: Colors.white12),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.access_time,
-                      size: 16,
-                      color: Colors.white54,
-                    ),
-                    const SizedBox(width: 7),
-                    Flexible(
-                      child: Text(
-                        _formatTime(time),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ------------------------------------------------------------
-  // BUILD
-  // ------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
@@ -295,24 +107,21 @@ class _TechnicianServicesRatesState
       body: SafeArea(
         child: Column(
           children: [
-            // HEADER
+            // Header
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 4, 16, 0),
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
               child: Row(
                 children: [
                   IconButton(
+                    icon: const Icon(Icons.arrow_back, color: Colors.white),
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(
-                      Icons.arrow_back,
-                      color: Colors.white,
-                    ),
                   ),
                   const SizedBox(width: 4),
                   const Text(
                     'Services and rates',
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: 18,
+                      fontSize: 22,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -320,228 +129,318 @@ class _TechnicianServicesRatesState
               ),
             ),
 
-            // CONTENT
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(11, 10, 11, 20),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
                 children: [
-                  // ------------------------------------------------
-                  // SHOP PHOTO
-                  // ------------------------------------------------
-
+                  // Shop photo
                   const SectionLabel('SHOP PHOTO'),
-
-                  AppDashedButton(
-                    height: 72,
-                    onTap: () {
-                      showAppSnack(
-                        context,
-                        'Photo upload will be available soon.',
-                      );
-                    },
-                    child: const Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.camera_alt_outlined,
-                          color: Colors.teal,
-                          size: 19,
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          'Add a photo of your pubmat',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Shown at the top of your profile in search',
-                          style: TextStyle(
-                            color: Colors.white54,
-                            fontSize: 10,
-                          ),
-                        ),
-                      ],
-                    ),
+                  _PhotoPicker(
+                    // TODO: connect to image_picker + upload.
+                    onTap: () => showComingSoon(context, 'Photo upload'),
                   ),
+                  const SizedBox(height: 14),
 
-                  const SizedBox(height: 9),
-
-                  // ------------------------------------------------
-                  // SPECIALTIES
-                  // ------------------------------------------------
-
+                  // Specialties
                   const SectionLabel('SPECIALTIES'),
-
                   Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
-                    children: _specialties.map((specialty) {
-                      return AppFilterChip(
-                        label: specialty,
-                        selected:
-                            _selectedSpecialties.contains(specialty),
-                        onTap: () => _toggleSpecialty(specialty),
-                      );
-                    }).toList(),
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final s in techSpecialtyOptions)
+                        // Without this the chip stretches across the row.
+                        IntrinsicWidth(
+                          child: SizedBox(
+                            height: 36,
+                            child: AppFilterChip(
+                              label: s,
+                              selected: _specialties.contains(s),
+                              onTap: () => _toggle(_specialties, s),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
+                  const SizedBox(height: 14),
 
-                  const SizedBox(height: 12),
-
-                  // ------------------------------------------------
-                  // DESCRIPTION
-                  // ------------------------------------------------
-
+                  // Description
                   const SectionLabel('DESCRIPTION'),
-
-                  _fieldContainer(
+                  _FieldBox(
+                    borderColor: Colors.teal.withValues(alpha: 0.5),
                     child: TextField(
-                      controller: _descriptionController,
+                      controller: _descriptionCon,
+                      minLines: 2,
+                      maxLines: 4,
                       maxLength: 500,
-                      maxLines: 3,
-                      minLines: 3,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                      ),
+                      textCapitalization: TextCapitalization.sentences,
                       cursorColor: Colors.teal,
+                      style: const TextStyle(color: Colors.white, fontSize: 15),
+                      buildCounter: (
+                        context, {
+                        required currentLength,
+                        required isFocused,
+                        required maxLength,
+                      }) =>
+                          Text(
+                        '$currentLength / $maxLength',
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 12,
+                        ),
+                      ),
                       decoration: const InputDecoration(
-                        hintText:
-                            'Add a description of the services you offer and your experience',
-                        hintStyle: TextStyle(
-                          color: Colors.white54,
-                          fontSize: 11,
-                        ),
-                        contentPadding: EdgeInsets.fromLTRB(
-                          12,
-                          10,
-                          12,
-                          0,
-                        ),
-                        counterStyle: TextStyle(
-                          color: Colors.white54,
-                          fontSize: 9,
-                        ),
+                        hintText: 'Add a description of the services you '
+                            'offer and your experience',
+                        hintMaxLines: 2,
+                        hintStyle: TextStyle(color: Colors.white38),
                         border: InputBorder.none,
+                        isDense: true,
                       ),
                     ),
                   ),
+                  const SizedBox(height: 14),
 
-                  const SizedBox(height: 10),
-
-                  // ------------------------------------------------
-                  // DEFAULT WARRANTY
-                  // ------------------------------------------------
-
+                  // Default warranty
                   const SectionLabel('DEFAULT WARRANTY'),
-
-                  _fieldContainer(
+                  _FieldBox(
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
-                        value: _selectedWarranty,
+                        value: _warranty,
                         isExpanded: true,
                         dropdownColor: AppColors.card,
-                        icon: const Icon(
-                          Icons.keyboard_arrow_down,
-                          color: Colors.white54,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                        ),
+                        iconEnabledColor: Colors.white54,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
                         ),
-                        items: _warrantyOptions.map((warranty) {
-                          return DropdownMenuItem(
-                            value: warranty,
-                            child: Text(warranty),
-                          );
-                        }).toList(),
+                        items: [
+                          for (final w in techWarrantyOptions)
+                            DropdownMenuItem(value: w, child: Text(w)),
+                        ],
                         onChanged: (value) {
-                          if (value == null) return;
-                          setState(() => _selectedWarranty = value);
+                          if (value != null) setState(() => _warranty = value);
                         },
                       ),
                     ),
                   ),
+                  const SizedBox(height: 14),
 
-                  const SizedBox(height: 10),
-
-                  // ------------------------------------------------
-                  // AVAILABILITY
-                  // ------------------------------------------------
-
+                  // Availability
                   const SectionLabel('AVAILABILITY'),
-
-                  Wrap(
-                    spacing: 5,
-                    runSpacing: 6,
-                    children: _weekdays.map((day) {
-                      return AppFilterChip(
-                        label: day,
-                        selected: _selectedDays.contains(day),
-                        onTap: () => _toggleDay(day),
-                      );
-                    }).toList(),
-                  ),
-
-                  const SizedBox(height: 7),
-
-                  // Opens / Closes
                   Row(
                     children: [
-                      _timeField(
-                        label: 'Opens',
-                        time: _openingTime,
-                        onTap: () => _pickTime(isOpening: true),
+                      for (var i = 0; i < _weekdays.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 6),
+                        Expanded(
+                          child: _DayBox(
+                            label: _weekdays[i],
+                            selected: _days.contains(_weekdays[i]),
+                            onTap: () => _toggle(_days, _weekdays[i]),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _TimeField(
+                          label: 'Opens',
+                          time: _opens,
+                          onTap: () => _pickTime(isOpening: true),
+                        ),
                       ),
-                      const SizedBox(width: 8),
-                      _timeField(
-                        label: 'Closes',
-                        time: _closingTime,
-                        onTap: () => _pickTime(isOpening: false),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _TimeField(
+                          label: 'Closes',
+                          time: _closes,
+                          onTap: () => _pickTime(isOpening: false),
+                        ),
                       ),
                     ],
                   ),
+                ],
+              ),
+            ),
 
-                  const SizedBox(height: 42),
-
-                  // ------------------------------------------------
-                  // CHANGE BUSINESS LOCATION
-                  // ------------------------------------------------
-
+            // Actions
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Column(
+                children: [
                   AppOutlinedButton(
                     label: 'Want to change the business location?',
-                    onPressed: () {
-                      showAppSnack(
-                        context,
-                        'Business location settings will be available soon.',
-                      );
-                    },
+                    onPressed: () =>
+                        showComingSoon(context, 'Business location'),
                   ),
-
-                  const SizedBox(height: 7),
-
-                  // ------------------------------------------------
-                  // SAVE CHANGES
-                  // ------------------------------------------------
-
-                  AppPrimaryButton(
-                    label: 'Save changes',
-                    onPressed: _saveChanges,
-                    isLoading: _isSaving,
-                  ),
+                  const SizedBox(height: 10),
+                  AppPrimaryButton(label: 'Save changes', onPressed: _save),
                 ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Widgets
+// ---------------------------------------------------------------------------
+
+/// Dashed "Add a photo of your pubmat" box.
+class _PhotoPicker extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _PhotoPicker({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.surface.withValues(alpha: 0.4),
+      borderRadius: BorderRadius.circular(10),
+      child: AppDashedButton(
+        height: 90,
+        onTap: onTap,
+        child: const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.photo_camera_outlined, color: Colors.teal, size: 22),
+            SizedBox(height: 6),
+            Text(
+              'Add a photo of your pubmat',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            SizedBox(height: 2),
+            Text(
+              'Shown at the top of your profile in search',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Dark teal rounded box around a form field.
+class _FieldBox extends StatelessWidget {
+  final Widget child;
+  final Color borderColor;
+
+  const _FieldBox({required this.child, this.borderColor = Colors.white12});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderColor),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// One square day toggle in the availability row.
+class _DayBox extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _DayBox({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.tealDark : Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: selected ? Colors.teal : Colors.white24),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          height: 40,
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: selected ? Colors.white : Colors.white54,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Opens" / "Closes" label with a tappable time box.
+class _TimeField extends StatelessWidget {
+  final String label;
+  final TimeOfDay time;
+  final VoidCallback onTap;
+
+  const _TimeField({
+    required this.label,
+    required this.time,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(color: Colors.white54, fontSize: 12),
+        ),
+        const SizedBox(height: 4),
+        Material(
+          color: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: const BorderSide(color: Colors.white12),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              child: Row(
+                children: [
+                  const Icon(Icons.schedule, color: Colors.white54, size: 18),
+                  const SizedBox(width: 8),
+                  Text(
+                    _formatTime(time),
+                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

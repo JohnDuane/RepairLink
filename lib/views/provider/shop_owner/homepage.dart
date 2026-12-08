@@ -121,23 +121,6 @@ class _Dashboard extends StatelessWidget {
         ),
         const SizedBox(height: 24),
 
-        // Status tiles
-        Row(
-          children: [
-            for (var i = 0; i < shopStatusCounts.length; i++) ...[
-              if (i > 0) const SizedBox(width: 8),
-              Expanded(
-                child: StatBox(
-                  label: shopStatusCounts[i].$1,
-                  count: shopStatusCounts[i].$2,
-                  accentTop: true,
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 16),
-
         // Earnings
         const _EarningsCard(amount: 48500, changePercent: 12),
         const SizedBox(height: 24),
