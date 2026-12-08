@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "705479040735",
+    "project_id": "repairlink-f5db8",
+    "storage_bucket": "repairlink-f5db8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:705479040735:android:4e9dfaf01605bf7a03536a",
+        "android_client_info": {
+          "package_name": "com.example.repairlink"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "705479040735-hdgbs1ha5332r4h40bhm8e2cm587kvch.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.repairlink",
+            "certificate_hash": "a15f14c903adb7fffb347b6206cd53a43f747973"
+          }
+        },
+        {
+          "client_id": "705479040735-7ien37kcntn1l65d18ide2oiq06oeaar.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA4wU8DufayCk0OxekYPwGnW77FVWhXi4k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "705479040735-7ien37kcntn1l65d18ide2oiq06oeaar.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
