@@ -11,6 +11,8 @@ import 'package:repairlink/utils/snackbars.dart';
 import 'package:repairlink/views/provider/shop_owner/profile/mystaff/mystaff.dart';
 import 'package:repairlink/views/provider/shop_owner/profile/repairhistory.dart';
 import 'package:repairlink/views/provider/shop_owner/profile/custrev.dart';
+import 'package:repairlink/views/provider/shop_owner/profile/sar.dart';
+import 'package:repairlink/views/provider/shop_owner/profile/servicearea.dart';
 
 import 'package:repairlink/data/dummy_data.dart';
 
@@ -185,6 +187,24 @@ class ShopProfile extends StatelessWidget {
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (context) => const CustomerReviews()),
+                ),
+              ),
+              const Divider(height: 1, color: Colors.white12),
+              _ActivityTile(
+                icon: Icons.sell_outlined,
+                title: 'Services and rates',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => const ShopSar()),
+                ),
+              ),
+              const Divider(height: 1, color: Colors.white12),
+              _ActivityTile(
+                icon: Icons.location_on_outlined,
+                title: 'Services areas',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => const ShopServiceArea()),
                 ),
               ),
             ],

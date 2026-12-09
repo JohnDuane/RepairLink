@@ -34,6 +34,9 @@ import 'package:repairlink/models/available_technician.dart';
 import 'package:repairlink/models/shop_review.dart';
 import 'package:repairlink/models/shop_job.dart';
 import 'package:repairlink/models/shop_quote_request.dart';
+import 'package:repairlink/models/admin_user_entry.dart';
+import 'package:repairlink/models/admin_report.dart';
+import 'package:repairlink/models/admin_announcement.dart';
 
 // ===========================================================================
 // CUSTOMER SIDE
@@ -367,6 +370,27 @@ final List<WrittenReview> writtenReviewsCollection = [
 // ===========================================================================
 // SHOP OWNER SIDE
 // ===========================================================================
+
+// ---------------------------------------------------------------------------
+// COLLECTION: Shop Services & Rates and Service Area Defaults
+// ---------------------------------------------------------------------------
+const String shopDescription =
+    'We repair phones, tablets and laptops, from screen and battery '
+    'replacements to charging port fixes.';
+
+const List<String> shopSelectedSpecialties = ['Phone repair', 'Laptops'];
+const List<String> shopOperatingDays = [
+  'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat',
+];
+const String shopDefaultWarranty = '30 days';
+const int shopOpeningHour = 9;
+const int shopClosingHour = 18;
+
+const String shopServiceAddress = 'Sample Street, Barangay';
+const String shopServiceCity = 'Davao City';
+const String shopSelectedDistance = '5 km';
+const String shopOpenDays = 'Mon to Sat';
+const String shopOpenHours = '9 AM to 6 PM';
 
 // ---------------------------------------------------------------------------
 // COLLECTION: jobs (shop owner "Jobs" tab and dashboard)
@@ -954,6 +978,220 @@ List<ShopQuoteRequest> get techQuoteRequestsCollection {
 // ===========================================================================
 // STATS (dashboard and profile numbers)
 // ===========================================================================
+
+// ---------------------------------------------------------------------------
+// Admin statistics
+// ---------------------------------------------------------------------------
+const int adminTotalUsers = 1248;
+const int adminProvidersCount = 312;
+const int adminActiveRepairs = 86;
+const int adminAwaitingVerification = 14;
+
+const int adminPendingVerificationsCount = 14;
+const String adminOldestVerificationWait = 'Oldest request waiting 3 days';
+
+const int adminOpenReportsCount = 3;
+const String adminOpenReportsNote = '1 is about a review';
+
+const int adminRepairsWithIssuesCount = 4;
+const String adminRepairsWithIssuesNote = 'Open for more than 7 days';
+
+const List<(String, int)> adminSignUpsPerMonth = [
+  ('Jun', 45),
+  ('Jul', 62),
+  ('Aug', 54),
+  ('Sep', 78),
+  ('Oct', 88),
+  ('Nov', 120),
+];
+
+// ---------------------------------------------------------------------------
+// COLLECTION: adminUsers (admin "Users" tab directory)
+// ---------------------------------------------------------------------------
+final List<AdminUserEntry> adminUsersCollection = [
+  AdminUserEntry(
+    id: 'u1',
+    name: 'Maria Santos',
+    email: 'maria.santos@email.com',
+    role: 'Customer',
+    status: 'Active',
+    joinedAt: DateTime(2026, 11, 12),
+  ),
+  AdminUserEntry(
+    id: 'u2',
+    name: 'Jun Reyes',
+    email: 'jun.reyes@email.com',
+    role: 'Technician',
+    status: 'Verified',
+    joinedAt: DateTime(2026, 10, 28),
+  ),
+  AdminUserEntry(
+    id: 'u3',
+    name: 'FixTech Shop',
+    email: 'contact@fixtechshop.com',
+    role: 'Shop',
+    status: 'Verified',
+    joinedAt: DateTime(2026, 10, 3),
+  ),
+  AdminUserEntry(
+    id: 'u4',
+    name: 'Mark Dela Cruz',
+    email: 'mark.delacruz@email.com',
+    role: 'Technician',
+    status: 'Unverified',
+    joinedAt: DateTime(2026, 11, 30),
+  ),
+  AdminUserEntry(
+    id: 'u5',
+    name: 'Kim Cruz',
+    email: 'kim.cruz@email.com',
+    role: 'Customer',
+    status: 'Suspended',
+    joinedAt: DateTime(2026, 9, 14),
+  ),
+  AdminUserEntry(
+    id: 'u6',
+    name: 'Ana Cruz',
+    email: 'ana.cruz@email.com',
+    role: 'Technician',
+    status: 'Verified',
+    joinedAt: DateTime(2026, 9, 2),
+  ),
+  AdminUserEntry(
+    id: 'u7',
+    name: 'Paolo Reyes',
+    email: 'paolo.reyes@email.com',
+    role: 'Customer',
+    status: 'Active',
+    joinedAt: DateTime(2026, 8, 21),
+  ),
+  AdminUserEntry(
+    id: 'u8',
+    name: 'Carla Mendoza',
+    email: 'carla.mendoza@email.com',
+    role: 'Technician',
+    status: 'Verified',
+    joinedAt: DateTime(2026, 8, 9),
+  ),
+];
+
+// ---------------------------------------------------------------------------
+// COLLECTION: adminReports (admin "Reports" tab)
+// A getter, because the timestamps are relative to "now".
+// ---------------------------------------------------------------------------
+List<AdminReport> get adminReportsCollection {
+  final now = DateTime.now();
+  return [
+    // Open reports (3)
+    AdminReport(
+      id: 'rep1',
+      type: 'Shop report',
+      title: 'CoolCare Services',
+      description:
+          'Overcharged after the agreed quote. Final bill was higher than ₱1,200.',
+      reporter: 'Maria Santos',
+      createdAt: now.subtract(const Duration(hours: 2)),
+      status: 'Open',
+    ),
+    AdminReport(
+      id: 'rep2',
+      type: 'Review flagged',
+      title: 'Review on FixTech Shop',
+      description: 'Flagged for abusive language in the written review.',
+      reporter: 'Kim Cruz',
+      createdAt: now.subtract(const Duration(hours: 6)),
+      status: 'Open',
+    ),
+    AdminReport(
+      id: 'rep3',
+      type: 'Technician report',
+      title: 'Ana Cruz',
+      description: 'Did not show up for the booked aircon cleaning.',
+      reporter: 'Ken Villanueva',
+      createdAt: now.subtract(const Duration(days: 1)),
+      status: 'Open',
+    ),
+
+    // Resolved reports (12)
+    for (int i = 1; i <= 12; i++)
+      AdminReport(
+        id: 'rep_res_$i',
+        type: i.isEven ? 'Review flagged' : 'Shop report',
+        title: i.isEven ? 'Review on PhoneDoc' : 'FixTech Shop',
+        description: i.isEven
+            ? 'Flagged comment reviewed and moderated.'
+            : 'Billing dispute resolved with customer and shop.',
+        reporter: 'Customer #$i',
+        createdAt: now.subtract(Duration(days: i + 2)),
+        status: 'Resolved',
+        resolution: i.isEven ? 'Review removed' : 'Action taken',
+      ),
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Admin Report Action Modal defaults
+// ---------------------------------------------------------------------------
+const List<String> adminSuspensionLengths = [
+  '3 days',
+  '7 days',
+  '30 days',
+  'Permanent',
+];
+
+const String adminDefaultShopWarningMessage =
+    'We received a report that the final bill was higher than the agreed '
+    'quote. Please keep to the quoted price. Another report may lead to a '
+    'longer suspension.';
+
+const String adminDefaultTechnicianWarningMessage =
+    'We received a report regarding a missed booking. Please ensure timely '
+    'communication and attendance for scheduled appointments.';
+
+
+const List<AdminAnnouncement> adminAnnouncementsCollection = [
+  AdminAnnouncement(
+    id: 'ann1',
+    audience: 'All users',
+    status: AnnouncementStatus.scheduled,
+    title: 'Scheduled maintenance on Dec 12',
+    message:
+        'RepairLink will be offline for about 30 minutes while we upgrade our servers.',
+    footerLabel: 'Goes out Dec 12 · 11:00 PM',
+    actionLabel: 'Edit',
+  ),
+  AdminAnnouncement(
+    id: 'ann2',
+    audience: 'Customers',
+    status: AnnouncementStatus.published,
+    title: 'Send photos with quote requests',
+    message:
+        'You can now attach up to 6 photos when you ask a shop or technician for a quote.',
+    footerLabel: 'Sent Dec 2 · 936 recipients',
+    actionLabel: 'View',
+  ),
+  AdminAnnouncement(
+    id: 'ann3',
+    audience: 'Providers',
+    status: AnnouncementStatus.published,
+    title: 'Holiday hours reminder',
+    message:
+        'Update your opening days and hours in Services and rates before the holidays.',
+    footerLabel: 'Sent Nov 28 · 312 recipients',
+    actionLabel: 'View',
+  ),
+  AdminAnnouncement(
+    id: 'ann4',
+    audience: 'Providers',
+    status: AnnouncementStatus.draft,
+    title: 'How verification works',
+    message:
+        'Upload a clear permit or ID and a selfie. Most reviews finish within 3 days.',
+    footerLabel: 'Edited 2d ago',
+    actionLabel: 'Continue editing',
+  ),
+];
+
 
 // Customer
 const List<(String, int)> customerStatusCounts = [

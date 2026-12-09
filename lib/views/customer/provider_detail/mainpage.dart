@@ -21,7 +21,6 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
   final _quoteController = TextEditingController();
 
   bool _isFavorite = false;
-  bool _isSaved = false;
   bool _isSubmitting = false;
   bool _aboutExpanded = false;
 
@@ -93,11 +92,6 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
   void _toggleFavorite() {
     setState(() => _isFavorite = !_isFavorite);
     _showMessage(_isFavorite ? 'Added to favorites.' : 'Removed from favorites.');
-  }
-
-  void _toggleSave() {
-    setState(() => _isSaved = !_isSaved);
-    _showMessage(_isSaved ? 'Shop saved.' : 'Shop removed from saved items.');
   }
 
   void _shareShop() {
@@ -239,14 +233,8 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
               ),
             ),
           ),
-          IconButton(
-            onPressed: _toggleFavorite,
-            icon: Icon(
-              _isFavorite ? Icons.favorite : Icons.favorite_border,
-              color: _isFavorite ? Colors.redAccent : Colors.white,
-              size: 26,
-            ),
-          ),
+          // Balances the back button so the title stays centered.
+          const SizedBox(width: 48),
         ],
       ),
     );
@@ -423,27 +411,28 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
   Widget _buildActionButtons() {
     return Row(
       children: [
+        // Expanded(
+        //   child: _DetailAction(
+        //     icon: Icons.chat_bubble_outline,
+        //     label: 'Message',
+        //     onTap: () => _showMessage('Messaging feature coming soon.'),
+        //   ),
+        // ),
         Expanded(
           child: _DetailAction(
-            icon: Icons.chat_bubble_outline,
-            label: 'Message',
-            onTap: () => _showMessage('Messaging feature coming soon.'),
+            icon: _isFavorite ? Icons.favorite : Icons.favorite_border,
+            iconColor: _isFavorite ? Colors.redAccent : Colors.teal,
+            label: 'Favorite',
+            onTap: _toggleFavorite,
           ),
         ),
-        Expanded(
-          child: _DetailAction(
-            icon: _isSaved ? Icons.bookmark : Icons.bookmark_border,
-            label: _isSaved ? 'Saved' : 'Save',
-            onTap: _toggleSave,
-          ),
-        ),
-        Expanded(
-          child: _DetailAction(
-            icon: Icons.share_outlined,
-            label: 'Share',
-            onTap: _shareShop,
-          ),
-        ),
+        // Expanded(
+        //   child: _DetailAction(
+        //     icon: Icons.share_outlined,
+        //     label: 'Share',
+        //     onTap: _shareShop,
+        //   ),
+        // ),
         Expanded(
           child: _DetailAction(
             icon: Icons.more_horiz,
@@ -673,11 +662,13 @@ class _DetailAction extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final Color iconColor;
 
   const _DetailAction({
     required this.icon,
     required this.label,
     required this.onTap,
+    this.iconColor = Colors.teal,
   });
 
   @override

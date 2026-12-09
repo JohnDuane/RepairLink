@@ -9,6 +9,7 @@ import 'package:repairlink/theme/app_colors.dart';
 import 'package:repairlink/views/provider/shop_owner/homepage.dart';
 import 'package:repairlink/views/provider/technician/homepage.dart';
 import 'package:repairlink/views/customer/homepage.dart';
+import 'package:repairlink/views/admin/homepage.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -28,7 +29,7 @@ class _SplashScreenState extends State<SplashScreen> {
       if (!mounted) return;
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (context) => const TechHome()),
+        MaterialPageRoute(builder: (context) => const Login()),
       );
     });
   }
