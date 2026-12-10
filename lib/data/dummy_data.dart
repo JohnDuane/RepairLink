@@ -174,8 +174,12 @@ List<AppNotification> get notificationsCollection {
 // ---------------------------------------------------------------------------
 // COLLECTION: providers (customer search: shops and technicians)
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// COLLECTION: providers (customer search: shops and technicians)
+// ---------------------------------------------------------------------------
 const List<ProviderListing> providersCollection = [
   ProviderListing(
+    id: 'p1',
     name: 'FixTech Shop',
     specialty: 'Laptops, phones',
     type: 'Shop',
@@ -184,6 +188,7 @@ const List<ProviderListing> providersCollection = [
     categories: ['Laptops', 'Phones'],
   ),
   ProviderListing(
+    id: 'p2',
     name: 'Jun Reyes',
     specialty: 'Phone screens',
     type: 'Technician',
@@ -192,6 +197,7 @@ const List<ProviderListing> providersCollection = [
     categories: ['Phones'],
   ),
   ProviderListing(
+    id: 'p3',
     name: 'Ana Cruz',
     specialty: 'Aircon cleaning',
     type: 'Technician',
@@ -200,6 +206,7 @@ const List<ProviderListing> providersCollection = [
     categories: ['Aircon'],
   ),
   ProviderListing(
+    id: 'p4',
     name: 'CoolCare Services',
     specialty: 'Appliances',
     type: 'Shop',
@@ -208,6 +215,7 @@ const List<ProviderListing> providersCollection = [
     categories: ['Appliances', 'Aircon'],
   ),
   ProviderListing(
+    id: 'p5',
     name: 'PhoneDoc',
     specialty: 'Phones, tablets',
     type: 'Shop',
@@ -216,6 +224,7 @@ const List<ProviderListing> providersCollection = [
     categories: ['Phones', 'Tablets'],
   ),
   ProviderListing(
+    id: 'p6',
     name: 'Mark Dela Cruz',
     specialty: 'Laptops',
     type: 'Technician',
@@ -224,6 +233,56 @@ const List<ProviderListing> providersCollection = [
     categories: ['Laptops'],
   ),
 ];
+// const List<ProviderListing> providersCollection = [
+//   ProviderListing(
+//     name: 'FixTech Shop',
+//     specialty: 'Laptops, phones',
+//     type: 'Shop',
+//     rating: 4.6,
+//     distanceKm: 1.2,
+//     categories: ['Laptops', 'Phones'],
+//   ),
+//   ProviderListing(
+//     name: 'Jun Reyes',
+//     specialty: 'Phone screens',
+//     type: 'Technician',
+//     rating: 4.8,
+//     distanceKm: 2,
+//     categories: ['Phones'],
+//   ),
+//   ProviderListing(
+//     name: 'Ana Cruz',
+//     specialty: 'Aircon cleaning',
+//     type: 'Technician',
+//     rating: 4.9,
+//     distanceKm: 3,
+//     categories: ['Aircon'],
+//   ),
+//   ProviderListing(
+//     name: 'CoolCare Services',
+//     specialty: 'Appliances',
+//     type: 'Shop',
+//     rating: 4.5,
+//     distanceKm: 4,
+//     categories: ['Appliances', 'Aircon'],
+//   ),
+//   ProviderListing(
+//     name: 'PhoneDoc',
+//     specialty: 'Phones, tablets',
+//     type: 'Shop',
+//     rating: 4.4,
+//     distanceKm: 5,
+//     categories: ['Phones', 'Tablets'],
+//   ),
+//   ProviderListing(
+//     name: 'Mark Dela Cruz',
+//     specialty: 'Laptops',
+//     type: 'Technician',
+//     rating: 4.7,
+//     distanceKm: 6,
+//     categories: ['Laptops'],
+//   ),
+// ];
 
 // COLLECTION: categories (the "Categories" filter)
 const List<String> categoriesCollection = [
@@ -242,11 +301,11 @@ const List<String> savedProviderNames = [
   'Mark Dela Cruz',
 ];
 
-/// The saved providers, looked up from [providersCollection].
-List<ProviderListing> get savedProvidersCollection => [
-      for (final p in providersCollection)
-        if (savedProviderNames.contains(p.name)) p,
-    ];
+// /// The saved providers, looked up from [providersCollection].
+// List<ProviderListing> get savedProvidersCollection => [
+//       for (final p in providersCollection)
+//         if (savedProviderNames.contains(p.name)) p,
+//     ];
 
 // ---------------------------------------------------------------------------
 // Provider detail page placeholders (replace with each provider's document)
@@ -1149,48 +1208,48 @@ const String adminDefaultTechnicianWarningMessage =
     'communication and attendance for scheduled appointments.';
 
 
-const List<AdminAnnouncement> adminAnnouncementsCollection = [
-  AdminAnnouncement(
-    id: 'ann1',
-    audience: 'All users',
-    status: AnnouncementStatus.scheduled,
-    title: 'Scheduled maintenance on Dec 12',
-    message:
-        'RepairLink will be offline for about 30 minutes while we upgrade our servers.',
-    footerLabel: 'Goes out Dec 12 · 11:00 PM',
-    actionLabel: 'Edit',
-  ),
-  AdminAnnouncement(
-    id: 'ann2',
-    audience: 'Customers',
-    status: AnnouncementStatus.published,
-    title: 'Send photos with quote requests',
-    message:
-        'You can now attach up to 6 photos when you ask a shop or technician for a quote.',
-    footerLabel: 'Sent Dec 2 · 936 recipients',
-    actionLabel: 'View',
-  ),
-  AdminAnnouncement(
-    id: 'ann3',
-    audience: 'Providers',
-    status: AnnouncementStatus.published,
-    title: 'Holiday hours reminder',
-    message:
-        'Update your opening days and hours in Services and rates before the holidays.',
-    footerLabel: 'Sent Nov 28 · 312 recipients',
-    actionLabel: 'View',
-  ),
-  AdminAnnouncement(
-    id: 'ann4',
-    audience: 'Providers',
-    status: AnnouncementStatus.draft,
-    title: 'How verification works',
-    message:
-        'Upload a clear permit or ID and a selfie. Most reviews finish within 3 days.',
-    footerLabel: 'Edited 2d ago',
-    actionLabel: 'Continue editing',
-  ),
-];
+// const List<AdminAnnouncement> adminAnnouncementsCollection = [
+//   AdminAnnouncement(
+//     id: 'ann1',
+//     audience: 'All users',
+//     status: AnnouncementStatus.scheduled,
+//     title: 'Scheduled maintenance on Dec 12',
+//     message:
+//         'RepairLink will be offline for about 30 minutes while we upgrade our servers.',
+//     footerLabel: 'Goes out Dec 12 · 11:00 PM',
+//     actionLabel: 'Edit',
+//   ),
+//   AdminAnnouncement(
+//     id: 'ann2',
+//     audience: 'Customers',
+//     status: AnnouncementStatus.published,
+//     title: 'Send photos with quote requests',
+//     message:
+//         'You can now attach up to 6 photos when you ask a shop or technician for a quote.',
+//     footerLabel: 'Sent Dec 2 · 936 recipients',
+//     actionLabel: 'View',
+//   ),
+//   AdminAnnouncement(
+//     id: 'ann3',
+//     audience: 'Providers',
+//     status: AnnouncementStatus.published,
+//     title: 'Holiday hours reminder',
+//     message:
+//         'Update your opening days and hours in Services and rates before the holidays.',
+//     footerLabel: 'Sent Nov 28 · 312 recipients',
+//     actionLabel: 'View',
+//   ),
+//   AdminAnnouncement(
+//     id: 'ann4',
+//     audience: 'Providers',
+//     status: AnnouncementStatus.draft,
+//     title: 'How verification works',
+//     message:
+//         'Upload a clear permit or ID and a selfie. Most reviews finish within 3 days.',
+//     footerLabel: 'Edited 2d ago',
+//     actionLabel: 'Continue editing',
+//   ),
+// ];
 
 
 // Customer

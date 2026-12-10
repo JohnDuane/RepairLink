@@ -1,8 +1,15 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:repairlink/models/provider_listing.dart';
+import 'dart:typed_data';
 
-import 'package:repairlink/data/dummy_data.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:repairlink/components/common/app_dashed_button.dart';
+import 'package:repairlink/data/dummy_data.dart' show shopTechnicianNames;
+import 'package:repairlink/models/provider_listing.dart';
+import 'package:repairlink/service/app_service.dart';
+
+const String _osmUserAgent = 'com.repairlink.app';
 
 class ProviderDetailPage extends StatefulWidget {
   final ProviderListing provider;
@@ -19,17 +26,19 @@ class ProviderDetailPage extends StatefulWidget {
 class _ProviderDetailPageState extends State<ProviderDetailPage> {
   final _deviceController = TextEditingController();
   final _quoteController = TextEditingController();
+  final AppService _service = AppService();
 
   bool _isFavorite = false;
   bool _isSubmitting = false;
   bool _aboutExpanded = false;
 
-  
+  static const int _maxPhotos = 6;
+  final List<({XFile file, Uint8List bytes})> _photos = [];
 
-  String get _description =>
-      '${widget.provider.name} repairs phones, laptops, and tablets, from '
-      'cracked screens to battery and charging port replacements. Every '
-      'repair comes with a 30-day warranty. Walk-ins are welcome.';
+  String get _description {
+    final text = widget.provider.description?.trim() ?? '';
+    return text.isEmpty ? 'No description yet.' : text;
+  }
 
   // Colors
   static const Color _background = Color(0xFF121212);
@@ -42,10 +51,25 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
   static const double _gap = 18;
 
   @override
+  void initState() {
+    super.initState();
+    _loadSaved();
+  }
+
+  @override
   void dispose() {
     _deviceController.dispose();
     _quoteController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadSaved() async {
+    try {
+      final saved = await _service.isProviderSaved(widget.provider.id);
+      if (mounted) setState(() => _isFavorite = saved);
+    } catch (_) {
+      // Leave the heart empty if the lookup fails.
+    }
   }
 
   void _showMessage(String message) {
@@ -62,14 +86,41 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
       );
   }
 
+  Future<void> _pickPhotos() async {
+    final room = _maxPhotos - _photos.length;
+    if (room <= 0) return;
+
+    try {
+      final picked = await ImagePicker().pickMultiImage(
+        maxWidth: 1600,
+        imageQuality: 80,
+      );
+      if (picked.isEmpty) return;
+
+      final added = <({XFile file, Uint8List bytes})>[];
+      for (final file in picked.take(room)) {
+        added.add((file: file, bytes: await file.readAsBytes()));
+      }
+      if (!mounted) return;
+      setState(() => _photos.addAll(added));
+
+      if (picked.length > room) {
+        _showMessage('You can attach up to $_maxPhotos photos.');
+      }
+    } catch (e) {
+      debugPrint('Pick photos error: $e');
+      _showMessage('Could not open your photos.');
+    }
+  }
+
   Future<void> _requestQuotation() async {
+    final device = _deviceController.text.trim();
     final description = _quoteController.text.trim();
 
-    if (_deviceController.text.trim().isEmpty) {
+    if (device.isEmpty) {
       _showMessage('Please enter the device you want repaired.');
       return;
     }
-
     if (description.isEmpty) {
       _showMessage('Please describe your repair concern.');
       return;
@@ -78,26 +129,40 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
     FocusScope.of(context).unfocus();
     setState(() => _isSubmitting = true);
 
-    // TODO: Connect this to the quotation request service.
-    await Future.delayed(const Duration(milliseconds: 500));
+    try {
+      await _service.createQuoteRequest(
+        providerId: widget.provider.id,
+        providerName: widget.provider.name,
+        device: device,
+        issue: description,
+        photos: [for (final p in _photos) p.file],
+      );
 
-    if (!mounted) return;
-
-    setState(() => _isSubmitting = false);
-    _deviceController.clear();
-    _quoteController.clear();
-    _showMessage('Quotation request UI completed. Firebase integration pending.');
+      if (!mounted) return;
+      _deviceController.clear();
+      _quoteController.clear();
+      setState(() => _photos.clear());
+      _showMessage('Quotation request sent.');
+    } catch (e) {
+      debugPrint('Quote request error: $e');
+      _showMessage('Could not send your request. Try again.');
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
-  void _toggleFavorite() {
-    setState(() => _isFavorite = !_isFavorite);
-    _showMessage(_isFavorite ? 'Added to favorites.' : 'Removed from favorites.');
-  }
+  Future<void> _toggleFavorite() async {
+    final next = !_isFavorite;
+    setState(() => _isFavorite = next);
 
-  void _shareShop() {
-    // Placeholder until a share service is integrated.
-    Clipboard.setData(ClipboardData(text: widget.provider.name));
-    _showMessage('Shop name copied to clipboard.');
+    try {
+      await _service.setProviderSaved(widget.provider.id, next);
+      _showMessage(next ? 'Added to favorites.' : 'Removed from favorites.');
+    } catch (e) {
+      // Undo the heart if saving failed.
+      if (mounted) setState(() => _isFavorite = !next);
+      _showMessage('Could not update favorites. Try again.');
+    }
   }
 
   void _openMoreOptions() {
@@ -154,6 +219,23 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
     );
   }
 
+  void _openFullScreenMap(LatLng point) {
+    final address = widget.provider.address ?? '';
+    final city = widget.provider.city ?? '';
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _FullScreenProviderMap(
+          providerName: widget.provider.name,
+          point: point,
+          address: address,
+          city: city,
+          distanceKm: widget.provider.distanceKm,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = widget.provider;
@@ -187,7 +269,10 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                     _buildActionButtons(),
                     const SizedBox(height: _gap + 4),
 
-                    if (isShop) _buildTechnicians() else _buildIndependentTechnician(),
+                    if (isShop)
+                      _buildTechnicians()
+                    else
+                      _buildIndependentTechnician(),
 
                     const SizedBox(height: _gap),
                     const Divider(color: Colors.white12, height: 1),
@@ -242,7 +327,8 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
 
   Widget _buildProviderInformation(ProviderListing provider, bool isShop) {
     const metaStyle = TextStyle(color: Colors.white70, fontSize: 14);
-    const dot = Text(' · ', style: TextStyle(color: Colors.white54, fontSize: 14));
+    const dot =
+        Text(' · ', style: TextStyle(color: Colors.white54, fontSize: 14));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -259,20 +345,25 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
         Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (isShop) ...[
+            if (provider.verified) ...[
               const Icon(Icons.verified_outlined, color: _teal, size: 16),
               const SizedBox(width: 4),
-              const Text(
-                'Verified shop',
-                style: TextStyle(color: _teal, fontSize: 14),
+              Text(
+                isShop ? 'Verified shop' : 'Verified technician',
+                style: const TextStyle(color: _teal, fontSize: 14),
               ),
               dot,
             ],
             const Icon(Icons.star, color: Colors.amber, size: 16),
             const SizedBox(width: 4),
-            Text(provider.rating.toStringAsFixed(1), style: metaStyle),
-            dot,
-            Text('${provider.distanceKm} km', style: metaStyle),
+            Text(
+              provider.rating > 0 ? provider.rating.toStringAsFixed(1) : 'New',
+              style: metaStyle,
+            ),
+            if (provider.distanceKm > 0) ...[
+              dot,
+              Text('${provider.distanceKm} km', style: metaStyle),
+            ],
           ],
         ),
         const SizedBox(height: 6),
@@ -357,22 +448,42 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
           ),
           const SizedBox(height: 12),
 
-          // TODO: connect to image_picker + Cloudinary upload.
-          _DashedButton(
-            onTap: () => _showMessage('Photo upload coming soon.'),
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.photo_camera_outlined,
-                    color: Colors.white54, size: 18),
-                SizedBox(width: 8),
-                Text(
-                  'Add a photo',
-                  style: TextStyle(color: Colors.white54, fontSize: 15),
+          if (_photos.isNotEmpty) ...[
+            SizedBox(
+              height: 72,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _photos.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (context, i) => _PhotoThumb(
+                  bytes: _photos[i].bytes,
+                  onRemove: _isSubmitting
+                      ? () {}
+                      : () => setState(() => _photos.removeAt(i)),
                 ),
-              ],
+              ),
             ),
-          ),
+            const SizedBox(height: 10),
+          ],
+          if (_photos.length < _maxPhotos)
+            AppDashedButton(
+              onTap: _isSubmitting ? () {} : _pickPhotos,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.photo_camera_outlined,
+                      color: Colors.white54, size: 18),
+                  const SizedBox(width: 8),
+                  Text(
+                    _photos.isEmpty
+                        ? 'Add photos'
+                        : 'Add more (${_photos.length}/$_maxPhotos)',
+                    style:
+                        const TextStyle(color: Colors.white54, fontSize: 15),
+                  ),
+                ],
+              ),
+            ),
           const SizedBox(height: 12),
 
           SizedBox(
@@ -399,7 +510,8 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                     )
                   : const Text(
                       'Send request',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                     ),
             ),
           ),
@@ -411,13 +523,6 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
   Widget _buildActionButtons() {
     return Row(
       children: [
-        // Expanded(
-        //   child: _DetailAction(
-        //     icon: Icons.chat_bubble_outline,
-        //     label: 'Message',
-        //     onTap: () => _showMessage('Messaging feature coming soon.'),
-        //   ),
-        // ),
         Expanded(
           child: _DetailAction(
             icon: _isFavorite ? Icons.favorite : Icons.favorite_border,
@@ -426,13 +531,6 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
             onTap: _toggleFavorite,
           ),
         ),
-        // Expanded(
-        //   child: _DetailAction(
-        //     icon: Icons.share_outlined,
-        //     label: 'Share',
-        //     onTap: _shareShop,
-        //   ),
-        // ),
         Expanded(
           child: _DetailAction(
             icon: Icons.more_horiz,
@@ -489,6 +587,8 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
       fontSize: 15,
       height: 1.45,
     );
+    final provider = widget.provider;
+    final warranty = provider.warranty ?? '';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -536,12 +636,21 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
           },
         ),
         const SizedBox(height: 14),
-        const Wrap(
+        Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            _InfoChip(label: providerOpenDays),
-            _InfoChip(label: providerOpenHours),
+            if (provider.daysLabel.isNotEmpty)
+              _InfoChip(label: provider.daysLabel),
+            if (provider.hoursLabel.isNotEmpty)
+              _InfoChip(label: provider.hoursLabel),
+            if (warranty.isNotEmpty)
+              _InfoChip(
+                label: warranty == 'No warranty'
+                    ? warranty
+                    : '$warranty warranty',
+              ),
+            if (provider.homeService) const _InfoChip(label: 'Home service'),
           ],
         ),
       ],
@@ -549,15 +658,23 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
   }
 
   Widget _buildLocation() {
+    final address = widget.provider.address ?? '';
+    final city = widget.provider.city ?? '';
+    final distance = widget.provider.distanceKm;
+    final lat = widget.provider.latitude;
+    final lng = widget.provider.longitude;
+    final pin = (lat != null && lng != null) ? LatLng(lat, lng) : null;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _sectionTitle('Location'),
         const SizedBox(height: 12),
 
-        // TODO: replace _MapPlaceholder with the Leaflet map (flutter_map).
-        // Keep the same 160px height so the layout doesn't change.
-        const _MapPlaceholder(),
+        _ProviderLocationMap(
+          point: pin,
+          onTap: pin == null ? null : () => _openFullScreenMap(pin),
+        ),
 
         const SizedBox(height: 14),
         Row(
@@ -566,9 +683,9 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    providerAddress,
-                    style: TextStyle(
+                  Text(
+                    address.isEmpty ? 'No address added' : address,
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
@@ -576,7 +693,10 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '$providerCity · ${widget.provider.distanceKm} km from you',
+                    [
+                      if (city.isNotEmpty) city,
+                      if (distance > 0) '$distance km from you',
+                    ].join(' · '),
                     style: const TextStyle(color: Colors.white70, fontSize: 14),
                   ),
                 ],
@@ -584,9 +704,11 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
             ),
             const SizedBox(width: 12),
             OutlinedButton.icon(
-              onPressed: () => _showMessage('Directions coming soon.'),
+              onPressed: pin != null
+                  ? () => _openFullScreenMap(pin)
+                  : () => _showMessage('Exact map pin not set yet.'),
               icon: const Icon(Icons.directions_outlined, size: 18),
-              label: const Text('Directions'),
+              label: const Text('View map'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: Colors.white,
                 side: const BorderSide(color: Colors.white24),
@@ -688,7 +810,7 @@ class _DetailAction extends StatelessWidget {
                 color: Color(0xFF193333),
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, color: Colors.teal, size: 26),
+              child: Icon(icon, color: iconColor, size: 26),
             ),
             const SizedBox(height: 6),
             Text(
@@ -723,7 +845,8 @@ class _TechnicianItem extends StatelessWidget {
               color: const Color(0xFF193333),
               border: Border.all(color: Colors.teal, width: 1.5),
             ),
-            child: const Icon(Icons.person_outline, color: Colors.teal, size: 28),
+            child:
+                const Icon(Icons.person_outline, color: Colors.teal, size: 28),
           ),
           const SizedBox(height: 6),
           Text(
@@ -786,28 +909,269 @@ class _InfoChip extends StatelessWidget {
   }
 }
 
-// Temporary map stand-in. Swap this widget for the Leaflet map later.
-class _MapPlaceholder extends StatelessWidget {
-  const _MapPlaceholder();
+// Real OpenStreetMap preview of the provider's pinned location (160px height).
+class _ProviderLocationMap extends StatelessWidget {
+  final LatLng? point;
+  final VoidCallback? onTap;
+
+  const _ProviderLocationMap({
+    required this.point,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 160,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: const Color(0xFF162626),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white12),
+    if (point == null) {
+      return Container(
+        height: 160,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: const Color(0xFF1B1B1B),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.location_off_outlined,
+                  color: Colors.white38, size: 32),
+              SizedBox(height: 8),
+              Text(
+                'Exact map pin not set yet',
+                style: TextStyle(color: Colors.white54, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 160,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: const Color(0xFF1B1B1B),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white12),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            FlutterMap(
+              options: MapOptions(
+                initialCenter: point!,
+                initialZoom: 15.0,
+                interactionOptions: const InteractionOptions(
+                  flags: InteractiveFlag.none,
+                ),
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate:
+                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: _osmUserAgent,
+                ),
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: point!,
+                      width: 48,
+                      height: 48,
+                      child: Transform.translate(
+                        offset: const Offset(0, -18),
+                        child: const Icon(
+                          Icons.location_on,
+                          color: Colors.teal,
+                          size: 40,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            Positioned(
+              top: 10,
+              right: 10,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF121212).withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.open_in_full,
+                      size: 13,
+                      color: Colors.tealAccent,
+                    ),
+                    SizedBox(width: 5),
+                    Text(
+                      'Expand',
+                      style: TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        alignment: Alignment.center,
+    );
+  }
+}
+
+// Full-screen interactive map viewer for inspecting the provider's location.
+class _FullScreenProviderMap extends StatefulWidget {
+  final String providerName;
+  final LatLng point;
+  final String address;
+  final String city;
+  final double distanceKm;
+
+  const _FullScreenProviderMap({
+    required this.providerName,
+    required this.point,
+    required this.address,
+    required this.city,
+    required this.distanceKm,
+  });
+
+  @override
+  State<_FullScreenProviderMap> createState() => _FullScreenProviderMapState();
+}
+
+class _FullScreenProviderMapState extends State<_FullScreenProviderMap> {
+  final _mapController = MapController();
+
+  @override
+  void dispose() {
+    _mapController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = [
+      if (widget.city.isNotEmpty) widget.city,
+      if (widget.distanceKm > 0) '${widget.distanceKm} km from you',
+    ].join(' · ');
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF121212),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF121212),
+        foregroundColor: Colors.white,
+        title: Text(
+          widget.providerName.isNotEmpty
+              ? '${widget.providerName} location'
+              : 'Provider location',
+        ),
+      ),
+      body: Stack(
         children: [
-          Positioned.fill(child: CustomPaint(painter: _MapPainter())),
-          const Padding(
-            padding: EdgeInsets.only(bottom: 18),
-            child: Icon(Icons.location_on, color: Colors.teal, size: 40),
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: widget.point,
+              initialZoom: 15.5,
+            ),
+            children: [
+              TileLayer(
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: _osmUserAgent,
+              ),
+              MarkerLayer(
+                markers: [
+                  Marker(
+                    point: widget.point,
+                    width: 48,
+                    height: 48,
+                    child: Transform.translate(
+                      offset: const Offset(0, -18),
+                      child: const Icon(
+                        Icons.location_on,
+                        color: Colors.teal,
+                        size: 44,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+
+          // Recenter button
+          Positioned(
+            right: 16,
+            bottom: 110,
+            child: FloatingActionButton(
+              heroTag: 'provider_detail_recenter',
+              backgroundColor: const Color(0xFF1B1B1B),
+              foregroundColor: Colors.tealAccent,
+              onPressed: () => _mapController.move(widget.point, 15.5),
+              child: const Icon(Icons.center_focus_strong),
+            ),
+          ),
+
+          // Address card at bottom
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 20,
+            child: SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1B1B1B),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.place_outlined,
+                        color: Colors.tealAccent, size: 22),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.address.isEmpty
+                                ? widget.providerName
+                                : widget.address,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          if (subtitle.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -815,79 +1179,40 @@ class _MapPlaceholder extends StatelessWidget {
   }
 }
 
-class _MapPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
+class _PhotoThumb extends StatelessWidget {
+  final Uint8List bytes;
+  final VoidCallback onRemove;
 
-    Paint line(double width, double alpha) => Paint()
-      ..color = Colors.teal.withValues(alpha: alpha)
-      ..strokeWidth = width
-      ..strokeCap = StrokeCap.round;
-
-    // Main roads
-    canvas.drawLine(Offset(-10, h * 0.78), Offset(w + 10, h * 0.30), line(9, 0.30));
-    canvas.drawLine(Offset(w * 0.22, -10), Offset(w * 0.40, h + 10), line(7, 0.26));
-
-    // Side streets
-    canvas.drawLine(Offset(-10, h * 0.20), Offset(w + 10, h * 0.12), line(3, 0.22));
-    canvas.drawLine(Offset(-10, h * 0.95), Offset(w + 10, h * 0.88), line(3, 0.22));
-    canvas.drawLine(Offset(w * 0.72, -10), Offset(w * 0.78, h + 10), line(3, 0.20));
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-// Dashed-border button used for "Add a photo".
-class _DashedButton extends StatelessWidget {
-  final Widget child;
-  final VoidCallback onTap;
-
-  const _DashedButton({required this.child, required this.onTap});
+  const _PhotoThumb({required this.bytes, required this.onRemove});
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: _DashedBorderPainter(),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: SizedBox(
-          width: double.infinity,
-          height: 46,
-          child: child,
-        ),
+    return SizedBox(
+      width: 72,
+      height: 72,
+      child: Stack(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.memory(bytes, width: 72, height: 72, fit: BoxFit.cover),
+          ),
+          Positioned(
+            top: 2,
+            right: 2,
+            child: GestureDetector(
+              onTap: onRemove,
+              child: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: const BoxDecoration(
+                  color: Colors.black54,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.close, size: 14, color: Colors.white),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
-}
-
-class _DashedBorderPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.teal.withValues(alpha: 0.55)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
-
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      const Radius.circular(10),
-    ).deflate(0.6);
-
-    final path = Path()..addRRect(rrect);
-
-    for (final metric in path.computeMetrics()) {
-      double distance = 0;
-      while (distance < metric.length) {
-        canvas.drawPath(metric.extractPath(distance, distance + 5), paint);
-        distance += 9;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

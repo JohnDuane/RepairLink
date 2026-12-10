@@ -7,6 +7,10 @@ import 'package:repairlink/theme/app_colors.dart';
 
 import 'package:repairlink/views/admin/profile/pa.dart';
 
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:repairlink/auth/login.dart';
+import 'package:repairlink/service/services.dart';
+
 class AdminProfile extends StatefulWidget {
   const AdminProfile({super.key});
 
@@ -15,23 +19,31 @@ class AdminProfile extends StatefulWidget {
 }
 
 class _AdminProfileState extends State<AdminProfile> {
-  // Can be updated with real admin user data or Firestore values
-  final String _adminName = 'Jun Reyes';
-  final String _adminEmail = 'jun.reyes@email.com';
+  
+  String get _adminName {
+    final n = FirebaseAuth.instance.currentUser?.displayName?.trim() ?? '';
+    return n.isEmpty ? 'Admin' : n;
+  }
+
+  String get _adminEmail => FirebaseAuth.instance.currentUser?.email ?? '';
+
+  String get _initials {
+    final parts = _adminName.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return (parts.first[0] + parts.last[0]).toUpperCase();
+  }
 
   Future<void> _handleLogout(BuildContext context) async {
     final confirmed = await showLogoutConfirm(context);
-    if (!confirmed) return;
+    if (!confirmed || !context.mounted) return;
 
-    // TODO: Perform authentication sign-out logic and navigate to login
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Logging out...'),
-          duration: Duration(seconds: 1),
-        ),
-      );
-    }
+    await Services().signOut();
+    if (!context.mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (context) => const Login()),
+      (route) => false,
+    );
   }
 
   @override
@@ -70,10 +82,10 @@ class _AdminProfileState extends State<AdminProfile> {
                       ),
                       color: Colors.teal.withValues(alpha: 0.12),
                     ),
-                    child: const Center(
+                    child: Center(                      // was: const Center(
                       child: Text(
-                        'JR',
-                        style: TextStyle(
+                        _initials,                      // was: 'JR'
+                        style: const TextStyle(
                           color: Colors.tealAccent,
                           fontSize: 32,
                           fontWeight: FontWeight.bold,

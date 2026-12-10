@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:repairlink/components/adminbotnav.dart';
 import 'package:repairlink/components/common/app_card.dart';
 import 'package:repairlink/components/common/section_label.dart';
-import 'package:repairlink/data/dummy_data.dart';
+import 'package:repairlink/service/admin_service.dart';
 import 'package:repairlink/theme/app_colors.dart';
 import 'package:repairlink/views/admin/profile.dart';
 import 'package:repairlink/views/admin/reports.dart';
 import 'package:repairlink/views/admin/users.dart';
-import 'package:repairlink/views/admin/reports.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class AdminHome extends StatefulWidget {
   const AdminHome({super.key});
@@ -18,6 +18,7 @@ class AdminHome extends StatefulWidget {
 
 class _AdminHomeState extends State<AdminHome> {
   int _currentIndex = 0;
+  final AdminService _service = AdminService();
 
   void _onNavTap(int index) {
     if (index == _currentIndex) return;
@@ -28,9 +29,10 @@ class _AdminHomeState extends State<AdminHome> {
   Widget build(BuildContext context) {
     final pages = [
       _AdminDashboardTab(
-        onTapVerifications: () => _onNavTap(1), // Navigate to Users tab
-        onTapReports: () => _onNavTap(2), // Navigate to Reports tab
-        onTapIssues: () => _onNavTap(2), // Navigate to Reports/Issues
+        service: _service,
+        onTapVerifications: () => _onNavTap(1),
+        onTapReports: () => _onNavTap(2),
+        onTapIssues: () => _onNavTap(2),
       ),
       const AdminUsers(),
       const AdminReports(),
@@ -40,21 +42,26 @@ class _AdminHomeState extends State<AdminHome> {
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(child: pages[_currentIndex]),
-      bottomNavigationBar: AdminBotNav(
-        currentIndex: _currentIndex,
-        onTap: _onNavTap,
-        reportCount: adminOpenReportsCount,
+      bottomNavigationBar: StreamBuilder<int>(
+        stream: _service.openReportsStream(),
+        builder: (context, snap) => AdminBotNav(
+          currentIndex: _currentIndex,
+          onTap: _onNavTap,
+          reportCount: snap.data ?? 0,
+        ),
       ),
     );
   }
 }
 
 class _AdminDashboardTab extends StatelessWidget {
+  final AdminService service;
   final VoidCallback onTapVerifications;
   final VoidCallback onTapReports;
   final VoidCallback onTapIssues;
 
   const _AdminDashboardTab({
+    required this.service,
     required this.onTapVerifications,
     required this.onTapReports,
     required this.onTapIssues,
@@ -64,12 +71,56 @@ class _AdminDashboardTab extends StatelessWidget {
     final str = number.toString();
     final buffer = StringBuffer();
     for (int i = 0; i < str.length; i++) {
-      if (i > 0 && (str.length - i) % 3 == 0) {
-        buffer.write(',');
-      }
+      if (i > 0 && (str.length - i) % 3 == 0) buffer.write(',');
       buffer.write(str[i]);
     }
     return buffer.toString();
+  }
+
+  String _firstName() {
+    final name = FirebaseAuth.instance.currentUser?.displayName?.trim() ?? "";
+    if (name.isEmpty) return 'Admin';
+    return name.split(RegExp(r'\s+')).first;
+  }
+
+  String _initials() {
+    final name = FirebaseAuth.instance.currentUser?.displayName?.trim() ?? "";
+    final parts = name.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'AD';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return (parts.first[0] + parts.last[0]).toUpperCase();
+  }
+
+  Widget _statTile({
+    required Stream<int> stream,
+    required String label,
+    Color? topAccentColor,
+  }) {
+    return StreamBuilder<int>(
+      stream: stream,
+      builder: (_, snap) => _AdminStatTile(
+        value: _formatNumber(snap.data ?? 0),
+        label: label,
+        topAccentColor: topAccentColor ?? Colors.teal,
+      ),
+    );
+  }
+
+  Widget _attentionTile({
+    required Stream<int> stream,
+    required IconData icon,
+    required String titleSuffix,
+    required VoidCallback onTap,
+  }) {
+    return StreamBuilder<int>(
+      stream: stream,
+      builder: (_, snap) => _AttentionTile(
+        icon: icon,
+        title: '${snap.data ?? 0} $titleSuffix',
+        subtitle: 'Tap to review',
+        onTap: onTap,
+      ),
+    );
   }
 
   @override
@@ -84,33 +135,30 @@ class _AdminDashboardTab extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const Column(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Hi, Admin',
-                    style: TextStyle(
+                    'Hi, ${_firstName()}',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 28,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  SizedBox(height: 2),
-                  Text(
+                  const SizedBox(height: 2),
+                  const Text(
                     "Here's the platform overview",
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 14,
-                    ),
+                    style: TextStyle(color: Colors.white70, fontSize: 14),
                   ),
                 ],
               ),
               CircleAvatar(
                 radius: 22,
                 backgroundColor: Colors.teal.withValues(alpha: 0.25),
-                child: const Text(
-                  'AD',
-                  style: TextStyle(
+                child: Text(
+                  _initials(),
+                  style: const TextStyle(
                     color: Colors.tealAccent,
                     fontWeight: FontWeight.bold,
                     fontSize: 15,
@@ -122,69 +170,48 @@ class _AdminDashboardTab extends StatelessWidget {
           const SizedBox(height: 20),
 
           // 2x2 Overview Grid
-          Row(
-            children: [
-              Expanded(
-                child: _AdminStatTile(
-                  value: _formatNumber(adminTotalUsers),
-                  label: 'Total users',
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _AdminStatTile(
-                  value: _formatNumber(adminProvidersCount),
-                  label: 'Providers',
-                ),
-              ),
-            ],
-          ),
+          Row(children: [
+            Expanded(child: _statTile(stream: service.totalUsersStream(), label: 'Total users')),
+            const SizedBox(width: 12),
+            Expanded(child: _statTile(stream: service.providersCountStream(), label: 'Providers')),
+          ]),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _AdminStatTile(
-                  value: _formatNumber(adminActiveRepairs),
-                  label: 'Active repairs',
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _AdminStatTile(
-                  value: _formatNumber(adminAwaitingVerification),
-                  label: 'Awaiting verification',
-                  topAccentColor: Colors.amber,
-                ),
-              ),
-            ],
-          ),
+          Row(children: [
+            Expanded(child: _statTile(stream: service.activeRepairsStream(), label: 'Active repairs')),
+            const SizedBox(width: 12),
+            Expanded(child: _statTile(
+              stream: service.awaitingVerificationStream(),
+              label: 'Awaiting verification',
+              topAccentColor: Colors.amber,
+            )),
+          ]),
           const SizedBox(height: 24),
 
           // Needs Attention Section
           const SectionLabel('NEEDS ATTENTION'),
-          _AttentionTile(
+          _attentionTile(
+            stream: service.awaitingVerificationStream(),
             icon: Icons.verified_user_outlined,
-            title: '$adminPendingVerificationsCount verifications pending',
-            subtitle: adminOldestVerificationWait,
+            titleSuffix: 'verifications pending',
             onTap: onTapVerifications,
           ),
           const SizedBox(height: 10),
-          _AttentionTile(
+          _attentionTile(
+            stream: service.openReportsStream(),
             icon: Icons.flag_outlined,
-            title: '$adminOpenReportsCount open reports',
-            subtitle: adminOpenReportsNote,
+            titleSuffix: 'open reports',
             onTap: onTapReports,
           ),
           const SizedBox(height: 10),
-          _AttentionTile(
+          _attentionTile(
+            stream: service.repairsWithIssuesStream(),
             icon: Icons.warning_amber_rounded,
-            title: '$adminRepairsWithIssuesCount repairs with issues',
-            subtitle: adminRepairsWithIssuesNote,
+            titleSuffix: 'repairs with issues',
             onTap: onTapIssues,
           ),
           const SizedBox(height: 24),
 
-          // New Sign-ups Bar Chart Card
+          // Sign-ups Bar Chart
           AppCard(
             padding: const EdgeInsets.all(18),
             child: Column(
@@ -199,7 +226,18 @@ class _AdminDashboardTab extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 20),
-                _SignUpsBarChart(data: adminSignUpsPerMonth),
+                FutureBuilder<List<(String, int)>>(
+                  future: service.signUpsPerMonth(),
+                  builder: (_, snap) {
+                    if (!snap.hasData) {
+                      return const SizedBox(
+                        height: 138,
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+                    return _SignUpsBarChart(data: snap.data!);
+                  },
+                ),
               ],
             ),
           ),
@@ -209,8 +247,6 @@ class _AdminDashboardTab extends StatelessWidget {
   }
 }
 
-/// Stat card tailored to the left-aligned Admin overview grid with optional
-/// top accent border (e.g., amber for "Awaiting verification").
 class _AdminStatTile extends StatelessWidget {
   final String value;
   final String label;
@@ -251,10 +287,7 @@ class _AdminStatTile extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             label,
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 13,
-            ),
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
           ),
         ],
       ),
@@ -262,7 +295,6 @@ class _AdminStatTile extends StatelessWidget {
   }
 }
 
-/// Actionable alert row inside the "NEEDS ATTENTION" list.
 class _AttentionTile extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -289,9 +321,7 @@ class _AttentionTile extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: Colors.amber.withValues(alpha: 0.12),
-              border: Border.all(
-                color: Colors.amber.withValues(alpha: 0.45),
-              ),
+              border: Border.all(color: Colors.amber.withValues(alpha: 0.45)),
             ),
             child: Icon(icon, color: Colors.amber, size: 20),
           ),
@@ -311,39 +341,26 @@ class _AttentionTile extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: const TextStyle(
-                    color: Colors.white60,
-                    fontSize: 12,
-                  ),
+                  style: const TextStyle(color: Colors.white60, fontSize: 12),
                 ),
               ],
             ),
           ),
-          const Icon(
-            Icons.chevron_right,
-            color: Colors.white54,
-            size: 22,
-          ),
+          const Icon(Icons.chevron_right, color: Colors.white54, size: 22),
         ],
       ),
     );
   }
 }
 
-/// Simple bar chart displaying monthly sign-ups, highlighting the latest month.
 class _SignUpsBarChart extends StatelessWidget {
   final List<(String, int)> data;
-
   const _SignUpsBarChart({required this.data});
 
   @override
   Widget build(BuildContext context) {
-    final maxValue = data.fold<int>(
-      1,
-      (prev, item) => item.$2 > prev ? item.$2 : prev,
-    );
+    final maxValue = data.fold<int>(1, (prev, item) => item.$2 > prev ? item.$2 : prev);
     const double maxBarHeight = 110;
-
     return SizedBox(
       height: maxBarHeight + 28,
       child: Row(
@@ -369,32 +386,13 @@ class _SignUpsBarChart extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     data[i].$1,
-                    style: const TextStyle(
-                      color: Colors.white60,
-                      fontSize: 12,
-                    ),
+                    style: const TextStyle(color: Colors.white60, fontSize: 12),
                   ),
                 ],
               ),
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-/// Temporary placeholder until users.dart, reports.dart, and profile.dart are implemented.
-class _PlaceholderTab extends StatelessWidget {
-  final String title;
-  const _PlaceholderTab({required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Text(
-        title,
-        style: const TextStyle(color: Colors.white70, fontSize: 18),
       ),
     );
   }

@@ -4,11 +4,10 @@ import 'package:repairlink/components/common/app_card.dart';
 import 'package:repairlink/components/common/app_chips.dart';
 import 'package:repairlink/components/common/empty_state.dart';
 import 'package:repairlink/components/common/photo_strip.dart';
-import 'package:repairlink/data/dummy_data.dart';
-import 'package:repairlink/models/shop_quote_request.dart';
 import 'package:repairlink/theme/app_colors.dart';
-import 'package:repairlink/utils/formatters.dart';
 import 'package:repairlink/utils/snackbars.dart';
+import 'package:repairlink/models/shop_quote_request.dart';
+import 'package:repairlink/service/app_service.dart';
 
 String _peso(double v) {
   final s = v.toStringAsFixed(0);
@@ -19,10 +18,14 @@ String _peso(double v) {
   return '₱$withCommas';
 }
 
-/// Technician quotes tab: status chips, then the requests for that status.
-///
-/// [onNewChanged] reports the number of new requests (on load and after
-/// every change) so the parent can update the bottom-nav badge.
+String _ago(DateTime t) {
+  final d = DateTime.now().difference(t);
+  if (d.inMinutes < 1) return 'now';
+  if (d.inMinutes < 60) return '${d.inMinutes}m';
+  if (d.inHours < 24) return '${d.inHours}h';
+  return '${d.inDays}d';
+}
+
 class TechQuotes extends StatefulWidget {
   final ValueChanged<int>? onNewChanged;
 
@@ -33,26 +36,19 @@ class TechQuotes extends StatefulWidget {
 }
 
 class _TechQuotesState extends State<TechQuotes> {
-  static const _filters = ['New', 'Quoted', 'Accepted', 'Declined'];
+  static const _filters = ['New', 'Quoted', 'Accepted', 'Declined', 'In Progress'];
 
   String _filter = 'New';
 
-  // TODO: replace with the technician's quote requests from Firestore.
-  late List<ShopQuoteRequest> _requests;
+  final _service = AppService();
+  late final Stream<List<ShopQuoteRequest>> _requests =
+      _service.providerQuoteRequestsStream();
 
-  @override
-  void initState() {
-    super.initState();
+  int _count(List<ShopQuoteRequest> list, String status) =>
+      list.where((r) => r.status == status).length;
 
-    _requests = [...techQuoteRequestsCollection];
-
-    WidgetsBinding.instance.addPostFrameCallback((_) => _reportNew());
-  }
-
-  int _count(String status) =>
-      _requests.where((r) => r.status == status).length;
-
-  void _reportNew() => widget.onNewChanged?.call(_count('New'));
+  void _reportNew(List<ShopQuoteRequest> list) =>
+      widget.onNewChanged?.call(_count(list, 'New'));
 
   Future<void> _openEstimate(ShopQuoteRequest request) async {
     final result = await showModalBottomSheet<(double, String, String, String)>(
@@ -68,77 +64,108 @@ class _TechQuotesState extends State<TechQuotes> {
 
     if (result == null || !mounted) return;
 
-    final isNew = request.status == 'New';
+    try {
+      await _service.sendQuoteEstimate(
+        quoteId: request.id,
+        price: result.$1,
+        eta: result.$2,
+        warranty: result.$3,
+        note: result.$4,
+      );
+      if (!mounted) return;
+      showAppSnack(context, 'Estimate sent.');
+    } catch (e) {
+      debugPrint('Send estimate error: $e');
+      if (mounted) {
+        showAppSnack(context, 'Could not send estimate. Try again.');
+      }
+    }
+  }
 
-    // TODO: save the estimate to Firestore.
-    setState(() {
-      _requests = [
-        for (final q in _requests)
-          q.id == request.id
-              ? q.copyWith(
-                  status: 'Quoted',
-                  price: result.$1,
-                  eta: result.$2,
-                  warranty: result.$3,
-                  note: result.$4,
-                )
-              : q,
-      ];
-    });
-    _reportNew();
-    showAppSnack(context, isNew ? 'Estimate sent.' : 'Estimate updated.');
+  Future<void> _startRepair(ShopQuoteRequest request) async {
+    try {
+      await _service.startRepairFromQuote(
+        quoteId: request.id,
+        device: request.device,
+      );
+      if (!mounted) return;
+      showAppSnack(context, 'Repair started. Check your Jobs tab.');
+    } catch (e) {
+      debugPrint('Start repair error: $e');
+      if (mounted) {
+        showAppSnack(context, 'Could not start repair. Try again.');
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final results = _requests.where((r) => r.status == _filter).toList()
-      ..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+    return StreamBuilder<List<ShopQuoteRequest>>(
+      stream: _requests,
+      builder: (context, snapshot) {
+        final list = snapshot.data ?? const <ShopQuoteRequest>[];
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _reportNew(list);
+        });
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Header
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, 12),
-          child: Text(
-            'Quote requests',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
+        final results = list.where((r) => r.status == _filter).toList()
+          ..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Text(
+                'Quote requests',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
-          ),
-        ),
-
-        // Filter chips
-        SizedBox(
-          height: 36,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: _filters.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (context, i) {
-              final f = _filters[i];
-              return AppFilterChip(
-                label: '$f (${_count(f)})',
-                selected: _filter == f,
-                onTap: () => setState(() => _filter = f),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // List
-        Expanded(
-          child: results.isEmpty
-              ? EmptyState(
-                  icon: Icons.description_outlined,
-                  title: 'No ${_filter.toLowerCase()} requests',
-                  subtitle: 'Requests from customers will show up here.',
-                )
-              : ListView.separated(
+            SizedBox(
+              height: 36,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: _filters.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (context, i) {
+                  final f = _filters[i];
+                  return AppFilterChip(
+                    label: '$f (${_count(list, f)})',
+                    selected: _filter == f,
+                    onTap: () => setState(() => _filter = f),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: () {
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData) {
+                  return const Center(
+                    child: CircularProgressIndicator(color: Colors.teal),
+                  );
+                }
+                if (snapshot.hasError) {
+                  return const EmptyState(
+                    icon: Icons.error_outline,
+                    title: 'Could not load your quotes',
+                    subtitle: 'Check your connection and try again.',
+                  );
+                }
+                if (results.isEmpty) {
+                  return EmptyState(
+                    icon: Icons.description_outlined,
+                    title: 'No ${_filter.toLowerCase()} requests',
+                    subtitle: 'Requests from customers will show up here.',
+                  );
+                }
+                return ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                   itemCount: results.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 12),
@@ -148,13 +175,15 @@ class _TechQuotesState extends State<TechQuotes> {
                       request: r,
                       onSendEstimate: () => _openEstimate(r),
                       onMessage: () => showComingSoon(context, 'Message'),
-                      onStartRepair: () =>
-                          showComingSoon(context, 'Start repair'),
+                      onStartRepair: () => _startRepair(r), // <-- Updated
                     );
                   },
-                ),
-        ),
-      ],
+                );
+              }(),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -214,7 +243,7 @@ class _QuoteCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                timeAgo(r.receivedAt),
+                _ago(r.receivedAt),
                 style: const TextStyle(color: Colors.white54, fontSize: 13),
               ),
             ],
@@ -231,7 +260,6 @@ class _QuoteCard extends StatelessWidget {
             ),
           ),
 
-          // Customer photos
           if (r.photoUrls.isNotEmpty) ...[
             const SizedBox(height: 10),
             PhotoStrip(urls: r.photoUrls, size: 64),
@@ -249,6 +277,22 @@ class _QuoteCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: OutlinedButton(
+                    onPressed: onMessage,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white24),
+                      padding: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: const Icon(Icons.chat_bubble_outline, size: 18),
+                  ),
+                ),
               ],
             ),
           ],
@@ -286,14 +330,30 @@ class _QuoteCard extends StatelessWidget {
               ],
             ),
           ],
+
+          // Declined: label
+          if (r.status == 'Declined') ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Customer declined',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+          ],
+
+          // In Progress: label
+          if (r.status == 'In Progress') ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Repair in progress',
+              style: TextStyle(color: Colors.teal, fontSize: 12),
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-/// Bottom sheet for viewing a request and sending an estimate.
-/// Pops with (price, repair time, warranty, note).
 class _EstimateSheet extends StatefulWidget {
   final ShopQuoteRequest request;
 
@@ -380,8 +440,6 @@ class _EstimateSheetState extends State<_EstimateSheet> {
     final eta = _etaCon.text.trim();
     final validPrice = price != null && price > 0;
 
-    // Errors show under the fields, since a snackbar would be hidden
-    // behind this sheet.
     setState(() {
       _priceError = validPrice ? null : 'Enter a valid price';
       _etaError = eta.isEmpty ? 'Enter the repair time' : null;
@@ -429,8 +487,6 @@ class _EstimateSheetState extends State<_EstimateSheet> {
             style: const TextStyle(color: Colors.white54, height: 1.4),
           ),
           const SizedBox(height: 14),
-
-          // Customer photos
           _label(
             r.photoUrls.isEmpty
                 ? 'No photos from the customer'
@@ -438,7 +494,6 @@ class _EstimateSheetState extends State<_EstimateSheet> {
           ),
           if (r.photoUrls.isNotEmpty) PhotoStrip(urls: r.photoUrls, size: 96),
           const SizedBox(height: 16),
-
           _label('Estimated price'),
           TextField(
             controller: _priceCon,
@@ -451,7 +506,6 @@ class _EstimateSheetState extends State<_EstimateSheet> {
             ),
           ),
           const SizedBox(height: 14),
-
           _label('Repair time'),
           TextField(
             controller: _etaCon,
@@ -459,7 +513,6 @@ class _EstimateSheetState extends State<_EstimateSheet> {
             decoration: _decoration('e.g. 1 to 2 days', errorText: _etaError),
           ),
           const SizedBox(height: 14),
-
           _label('Warranty'),
           TextField(
             controller: _warrantyCon,
@@ -467,7 +520,6 @@ class _EstimateSheetState extends State<_EstimateSheet> {
             decoration: _decoration('e.g. 30 days'),
           ),
           const SizedBox(height: 14),
-
           _label('Note (optional)'),
           TextField(
             controller: _noteCon,
@@ -478,7 +530,6 @@ class _EstimateSheetState extends State<_EstimateSheet> {
             decoration: _decoration('Anything the customer should know'),
           ),
           const SizedBox(height: 18),
-
           AppPrimaryButton(
             label: r.status == 'New' ? 'Send estimate' : 'Update estimate',
             onPressed: _submit,

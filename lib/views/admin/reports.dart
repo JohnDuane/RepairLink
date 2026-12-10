@@ -1,11 +1,7 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:repairlink/components/common/app_card.dart';
-import 'package:repairlink/components/common/app_chips.dart';
-import 'package:repairlink/components/common/empty_state.dart';
-import 'package:repairlink/data/dummy_data.dart';
-import 'package:repairlink/models/admin_report.dart';
 import 'package:repairlink/theme/app_colors.dart';
-import 'package:repairlink/components/admin_take_action_modal.dart';
+import 'package:repairlink/utils/snackbars.dart';
 
 class AdminReports extends StatefulWidget {
   const AdminReports({super.key});
@@ -15,313 +11,253 @@ class AdminReports extends StatefulWidget {
 }
 
 class _AdminReportsState extends State<AdminReports> {
-  late List<AdminReport> _reports;
-  String _selectedTab = 'Open'; // 'Open' or 'Resolved'
+  String _selectedFilter = 'open';
 
-  @override
-  void initState() {
-    super.initState();
-    _reports = List<AdminReport>.from(adminReportsCollection);
-  }
-
-  int get _openCount => _reports.where((r) => r.status == 'Open').length;
-  int get _resolvedCount => _reports.where((r) => r.status == 'Resolved').length;
-
-  List<AdminReport> get _visibleReports =>
-      _reports.where((r) => r.status == _selectedTab).toList();
-
-  void _resolveReport(AdminReport report, String resolutionLabel) {
-    setState(() {
-      final index = _reports.indexWhere((r) => r.id == report.id);
-      if (index != -1) {
-        _reports[index] = report.copyWith(
-          status: 'Resolved',
-          resolution: resolutionLabel,
-        );
-      }
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.card,
-        content: Text(
-          '${report.title}: $resolutionLabel',
-          style: const TextStyle(color: Colors.white),
-        ),
-        duration: const Duration(seconds: 2),
-      ),
-    );
-  }
+  static const List<String> _filters = ['open', 'resolved', 'dismissed', 'all'];
 
   @override
   Widget build(BuildContext context) {
-    final visible = _visibleReports;
+    Query query = FirebaseFirestore.instance
+        .collection('reports')
+        .orderBy('createdAt', descending: true);
+
+    if (_selectedFilter != 'all') {
+      query = FirebaseFirestore.instance
+          .collection('reports')
+          .where('status', isEqualTo: _selectedFilter)
+          .orderBy('createdAt', descending: true);
+    }
 
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              const Text(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
+              child: Text(
                 'Reports',
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 28,
+                  fontSize: 24,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              const SizedBox(height: 2),
-              const Text(
-                'Complaints from customers',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 14,
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Filter Chips: "Open 3" and "Resolved 12" (preset)
-              SizedBox(
-                height: 36,
-                child: Row(
-                  children: [
-                    AppFilterChip(
-                      label: 'Open $_openCount',
-                      selected: _selectedTab == 'Open',
-                      onTap: () => setState(() => _selectedTab = 'Open'),
-                    ),
-                    const SizedBox(width: 10),
-                    AppFilterChip(
-                      label: 'Resolved $_resolvedCount',
-                      selected: _selectedTab == 'Resolved',
-                      onTap: () => setState(() => _selectedTab = 'Resolved'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Report Cards List
-              Expanded(
-                child: visible.isEmpty
-                    ? EmptyState(
-                        icon: Icons.flag_outlined,
-                        title: _selectedTab == 'Open'
-                            ? 'No open reports'
-                            : 'No resolved reports yet',
-                        subtitle: _selectedTab == 'Open'
-                            ? 'All customer complaints have been reviewed.'
-                            : 'Handled reports will appear here.',
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.only(bottom: 24),
-                        itemCount: visible.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 14),
-                        itemBuilder: (context, index) {
-                          final report = visible[index];
-                          return _AdminReportCard(
-                            report: report,
-                            onSecondaryAction: () => _resolveReport(
-                              report,
-                              report.isReviewFlag ? 'Review kept' : 'Dismissed',
-                            ),
-                            onPrimaryAction: () async {
-                              if (report.isReviewFlag) {
-                                _resolveReport(report, 'Review removed');
-                                return;
-                              }
-
-                              final result = await showTakeActionModal(
-                                context,
-                                report: report,
-                              );
-                              if (result == null || !mounted) return;
-
-                              _resolveReport(report, result.summaryLabel);
-                            },
-                          );
-                        },
+            ),
+            SizedBox(
+              height: 36,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                itemCount: _filters.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  final label = _filters[index];
+                  final selected = _selectedFilter == label;
+                  return Material(
+                    color: selected ? AppColors.tealDark : Colors.transparent,
+                    shape: StadiumBorder(
+                      side: BorderSide(
+                        color: selected ? Colors.teal : Colors.white24,
                       ),
+                    ),
+                    child: InkWell(
+                      customBorder: const StadiumBorder(),
+                      onTap: () => setState(() => _selectedFilter = label),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Center(
+                          child: Text(
+                            label[0].toUpperCase() + label.substring(1),
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: StreamBuilder<QuerySnapshot>(
+                stream: query.snapshots(),
+                builder: (context, snap) {
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (snap.hasError) {
+                    return Center(
+                      child: Text(
+                        'Error: ${snap.error}',
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    );
+                  }
+                  final docs = snap.data?.docs ?? [];
+                  if (docs.isEmpty) {
+                    return Center(
+                      child: Text(
+                        'No $_selectedFilter reports',
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    );
+                  }
+                  return ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                    itemCount: docs.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (context, index) {
+                      final data = docs[index].data() as Map<String, dynamic>;
+                      return _ReportTile(
+                        data: data,
+                        onResolve: () => _updateStatus(docs[index].id, 'resolved'),
+                        onDismiss: () => _updateStatus(docs[index].id, 'dismissed'),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  Future<void> _updateStatus(String id, String status) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('reports')
+          .doc(id)
+          .update({
+        'status': status,
+        'resolvedAt': status == 'resolved' ? FieldValue.serverTimestamp() : null,
+      });
+      if (!mounted) return;
+      showAppSnack(context, 'Report marked as $status');
+    } catch (e) {
+      if (!mounted) return;
+      showAppSnack(context, 'Failed: $e');
+    }
+  }
 }
 
-class _AdminReportCard extends StatelessWidget {
-  final AdminReport report;
-  final VoidCallback onSecondaryAction;
-  final VoidCallback onPrimaryAction;
+class _ReportTile extends StatelessWidget {
+  final Map<String, dynamic> data;
+  final VoidCallback onResolve;
+  final VoidCallback onDismiss;
 
-  const _AdminReportCard({
-    required this.report,
-    required this.onSecondaryAction,
-    required this.onPrimaryAction,
+  const _ReportTile({
+    required this.data,
+    required this.onResolve,
+    required this.onDismiss,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isOpen = report.status == 'Open';
+    final status = data['status'] as String? ?? 'open';
+    final reason = data['reason'] as String? ?? 'No reason provided';
+    final createdAt = (data['createdAt'] as Timestamp?)?.toDate();
+    final isOpen = status == 'open';
 
-    return AppCard(
-      padding: const EdgeInsets.all(16),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Row: Amber Report Type Badge + Reporter & Time
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: Colors.amber.withValues(alpha: 0.55),
-                  ),
-                ),
-                child: Text(
-                  report.type,
-                  style: const TextStyle(
-                    color: Colors.amber,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+              Icon(
+                Icons.flag_outlined,
+                color: isOpen ? Colors.amber : Colors.white38,
+                size: 18,
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '${report.reporter} · ${report.timeAgoLabel}',
-                  textAlign: TextAlign.right,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  reason,
                   style: const TextStyle(
-                    color: Colors.white60,
-                    fontSize: 12,
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: isOpen
+                      ? Colors.amber.withValues(alpha: 0.15)
+                      : Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  status,
+                  style: TextStyle(
+                    color: isOpen ? Colors.amber : Colors.white60,
+                    fontSize: 11,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-
-          // Target Title
-          Text(
-            report.title,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
+          if (createdAt != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Reported ${_timeAgo(createdAt)}',
+              style: const TextStyle(color: Colors.white38, fontSize: 11),
             ),
-          ),
-          const SizedBox(height: 4),
-
-          // Complaint Description
-          Text(
-            report.description,
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 13.5,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Bottom Action Buttons (when Open) or Resolution Pill (when Resolved)
-          if (isOpen)
+          ],
+          if (isOpen) ...[
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
-                  child: SizedBox(
-                    height: 42,
-                    child: OutlinedButton(
-                      onPressed: onSecondaryAction,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: Colors.white24),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      child: Text(
-                        report.secondaryActionLabel,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                  child: OutlinedButton(
+                    onPressed: onResolve,
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: Colors.teal),
+                      foregroundColor: Colors.tealAccent,
                     ),
+                    child: const Text('Resolve'),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: SizedBox(
-                    height: 42,
-                    child: ElevatedButton(
-                      onPressed: onPrimaryAction,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.teal,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      child: Text(
-                        report.primaryActionLabel,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                  child: OutlinedButton(
+                    onPressed: onDismiss,
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: Colors.white24),
+                      foregroundColor: Colors.white70,
                     ),
+                    child: const Text('Dismiss'),
                   ),
                 ),
               ],
-            )
-          else
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.teal.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: Colors.teal.withValues(alpha: 0.5),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.check_circle_outline,
-                    color: Colors.tealAccent,
-                    size: 15,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    report.resolution ?? 'Resolved',
-                    style: const TextStyle(
-                      color: Colors.tealAccent,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
             ),
+          ],
         ],
       ),
     );
+  }
+
+  String _timeAgo(DateTime dt) {
+    final diff = DateTime.now().difference(dt);
+    if (diff.inDays > 0) return '${diff.inDays}d ago';
+    if (diff.inHours > 0) return '${diff.inHours}h ago';
+    if (diff.inMinutes > 0) return '${diff.inMinutes}m ago';
+    return 'just now';
   }
 }

@@ -1,10 +1,11 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:repairlink/components/common/app_buttons.dart';
 import 'package:repairlink/components/common/app_card.dart';
 import 'package:repairlink/components/common/empty_state.dart';
-import 'package:repairlink/components/common/section_label.dart';
-import 'package:repairlink/data/dummy_data.dart';
 import 'package:repairlink/models/admin_announcement.dart';
+import 'package:repairlink/service/admin_service.dart';
 import 'package:repairlink/theme/app_colors.dart';
 import 'package:repairlink/utils/snackbars.dart';
 
@@ -25,27 +26,18 @@ class _PlatformAnnouncementsPageState extends State<PlatformAnnouncementsPage> {
   ];
 
   String _selectedFilter = 'All';
+  final AdminService _service = AdminService();
 
-  // Initialized inline: no `late`, no initState needed.
-  final List<AdminAnnouncement> _announcements =
-      List<AdminAnnouncement>.from(adminAnnouncementsCollection);
-
-  List<AdminAnnouncement> get _filteredAnnouncements {
+  List<AdminAnnouncement> _applyFilter(List<AdminAnnouncement> all) {
     switch (_selectedFilter) {
       case 'Published':
-        return _announcements
-            .where((a) => a.status == AnnouncementStatus.published)
-            .toList();
+        return all.where((a) => a.status == AnnouncementStatus.published).toList();
       case 'Scheduled':
-        return _announcements
-            .where((a) => a.status == AnnouncementStatus.scheduled)
-            .toList();
+        return all.where((a) => a.status == AnnouncementStatus.scheduled).toList();
       case 'Drafts':
-        return _announcements
-            .where((a) => a.status == AnnouncementStatus.draft)
-            .toList();
+        return all.where((a) => a.status == AnnouncementStatus.draft).toList();
       default:
-        return _announcements;
+        return all;
     }
   }
 
@@ -53,35 +45,38 @@ class _PlatformAnnouncementsPageState extends State<PlatformAnnouncementsPage> {
     final created = await showModalBottomSheet<AdminAnnouncement>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.bg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => const _CreateAnnouncementModal(),
     );
 
-    if (created != null && mounted) {
-      setState(() => _announcements.insert(0, created));
+    if (created == null || !mounted) return;
+
+    try {
+      await _service.createAnnouncement(created);
+      if (!mounted) return;
       final feedback = switch (created.status) {
         AnnouncementStatus.published => 'Announcement published.',
         AnnouncementStatus.scheduled => 'Announcement scheduled.',
         AnnouncementStatus.draft => 'Saved to drafts.',
       };
       showAppSnack(context, feedback);
+    } catch (e) {
+      if (!mounted) return;
+      showAppSnack(context, 'Failed: $e');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final items = _filteredAnnouncements;
-
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Top bar: Back arrow, "Announcements" title, "+" action
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
               child: Row(
@@ -108,29 +103,22 @@ class _PlatformAnnouncementsPageState extends State<PlatformAnnouncementsPage> {
                 ],
               ),
             ),
-
-            // Subtitle centered under header
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 2, 16, 14),
               child: Center(
                 child: Text(
                   'Messages sent to everyone on RepairLink',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 13.5,
-                  ),
+                  style: TextStyle(color: Colors.white70, fontSize: 13.5),
                 ),
               ),
             ),
-
-            // Filter Pills: All | Published | Scheduled | Drafts
             SizedBox(
               height: 36,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 itemCount: _filters.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
                 itemBuilder: (context, index) {
                   final label = _filters[index];
                   final selected = _selectedFilter == label;
@@ -165,34 +153,48 @@ class _PlatformAnnouncementsPageState extends State<PlatformAnnouncementsPage> {
               ),
             ),
             const SizedBox(height: 16),
-
-            // Announcement Cards
             Expanded(
-              child: items.isEmpty
-                  ? const Center(
+              child: StreamBuilder<List<AdminAnnouncement>>(
+                stream: _service.announcementsStream(),
+                builder: (context, snap) {
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (snap.hasError) {
+                    return Center(
+                      child: Text(
+                        'Error: ${snap.error}',
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    );
+                  }
+                  final items = _applyFilter(snap.data ?? []);
+                  if (items.isEmpty) {
+                    return const Center(
                       child: EmptyState(
                         icon: Icons.campaign_outlined,
                         title: 'No announcements',
                         subtitle: 'No announcements match this filter.',
                       ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
-                      itemCount: items.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) {
-                        final item = items[index];
-                        return _AnnouncementCard(
-                          announcement: item,
-                          onActionTap: () {
-                            showAppSnack(
-                              context,
-                              '${item.actionLabel}: ${item.title}',
-                            );
-                          },
-                        );
-                      },
-                    ),
+                    );
+                  }
+                  return ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      return _AnnouncementCard(
+                        announcement: item,
+                        onActionTap: () => showAppSnack(
+                          context,
+                          '${item.actionLabel}: ${item.title}',
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
             ),
           ],
         ),
@@ -201,10 +203,69 @@ class _PlatformAnnouncementsPageState extends State<PlatformAnnouncementsPage> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Create Announcement Bottom Sheet Modal
-// ---------------------------------------------------------------------------
+class _AnnouncementCard extends StatelessWidget {
+  final AdminAnnouncement announcement;
+  final VoidCallback onActionTap;
 
+  const _AnnouncementCard({
+    required this.announcement,
+    required this.onActionTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: const EdgeInsets.all(14),
+      onTap: onActionTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  announcement.title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.teal.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  announcement.actionLabel,
+                  style: const TextStyle(color: Colors.tealAccent, fontSize: 11),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            announcement.message,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Audience: ${announcement.audience}',
+            style: const TextStyle(color: Colors.white38, fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------
+// Create Announcement Bottom Sheet Modal
+// ------------------------------------------------------------------
 class _CreateAnnouncementModal extends StatefulWidget {
   const _CreateAnnouncementModal();
 
@@ -214,25 +275,10 @@ class _CreateAnnouncementModal extends StatefulWidget {
 }
 
 class _CreateAnnouncementModalState extends State<_CreateAnnouncementModal> {
-  static const List<String> _audiences = [
-    'All users',
-    'Customers',
-    'Providers',
-  ];
-
+  static const List<String> _audiences = ['All users', 'Customers', 'Providers'];
   static const List<String> _months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
   ];
 
   final _titleCon = TextEditingController();
@@ -256,7 +302,7 @@ class _CreateAnnouncementModalState extends State<_CreateAnnouncementModal> {
     final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
     final minute = dt.minute.toString().padLeft(2, '0');
     final period = dt.hour >= 12 ? 'PM' : 'AM';
-    return '${_formatDate(dt)} · $hour12:$minute $period';
+    return '${_formatDate(dt)} \u00b7 $hour12:$minute $period';
   }
 
   Future<void> _pickScheduleDateTime() async {
@@ -270,7 +316,7 @@ class _CreateAnnouncementModalState extends State<_CreateAnnouncementModal> {
         data: Theme.of(context).copyWith(
           colorScheme: const ColorScheme.dark(
             primary: Colors.teal,
-            surface: AppColors.surface,
+            surface: AppColors.bg,
           ),
         ),
         child: child!,
@@ -285,7 +331,7 @@ class _CreateAnnouncementModalState extends State<_CreateAnnouncementModal> {
         data: Theme.of(context).copyWith(
           colorScheme: const ColorScheme.dark(
             primary: Colors.teal,
-            surface: AppColors.surface,
+            surface: AppColors.bg,
           ),
         ),
         child: child!,
@@ -305,44 +351,26 @@ class _CreateAnnouncementModalState extends State<_CreateAnnouncementModal> {
   }
 
   void _submit() {
-    final title = _titleCon.text.trim();
-    final message = _messageCon.text.trim();
-
-    if (title.isEmpty) {
-      setState(() => _errorText = 'Please enter a title.');
+    if (_titleCon.text.trim().isEmpty) {
+      setState(() => _errorText = 'Title is required');
       return;
     }
-    if (message.isEmpty) {
-      setState(() => _errorText = 'Please enter a message.');
-      return;
-    }
-
-    final now = DateTime.now();
-    final (footerLabel, actionLabel) = switch (_selectedStatus) {
-      AnnouncementStatus.published => (
-          'Sent ${_formatDate(now)} · Just now',
-          'View',
-        ),
-      AnnouncementStatus.scheduled => (
-          'Goes out ${_formatSchedule(_scheduledAt)}',
-          'Edit',
-        ),
-      AnnouncementStatus.draft => (
-          'Edited Just now',
-          'Continue editing',
-        ),
+    final audienceKey = switch (_selectedAudience) {
+      'Customers' => 'customers',
+      'Providers' => 'providers',
+      _ => 'all',
     };
-
     Navigator.pop(
       context,
       AdminAnnouncement(
-        id: 'ann_${now.millisecondsSinceEpoch}',
-        audience: _selectedAudience,
+        title: _titleCon.text.trim(),
+        message: _messageCon.text.trim(),
+        audience: audienceKey,
         status: _selectedStatus,
-        title: title,
-        message: message,
-        footerLabel: footerLabel,
-        actionLabel: actionLabel,
+        scheduledAt: _selectedStatus == AnnouncementStatus.scheduled
+            ? _scheduledAt
+            : null,
+        createdBy: FirebaseAuth.instance.currentUser?.uid,
       ),
     );
   }
@@ -356,7 +384,7 @@ class _CreateAnnouncementModalState extends State<_CreateAnnouncementModal> {
       hintText: hint,
       hintStyle: const TextStyle(color: Colors.white38, fontSize: 15),
       filled: true,
-      fillColor: AppColors.bg,
+      fillColor: AppColors.surface,
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       enabledBorder: border,
@@ -370,7 +398,6 @@ class _CreateAnnouncementModalState extends State<_CreateAnnouncementModal> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-
     final primaryButtonLabel = switch (_selectedStatus) {
       AnnouncementStatus.published => 'Publish announcement',
       AnnouncementStatus.scheduled => 'Schedule announcement',
@@ -384,7 +411,6 @@ class _CreateAnnouncementModalState extends State<_CreateAnnouncementModal> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Drag handle
             Center(
               child: Container(
                 width: 40,
@@ -395,163 +421,122 @@ class _CreateAnnouncementModalState extends State<_CreateAnnouncementModal> {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-
-            // Modal header
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'New announcement',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white70),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            // Audience selector
-            const SectionLabel('AUDIENCE'),
-            Row(
-              children: [
-                for (int i = 0; i < _audiences.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  Expanded(
-                    child: _ModalPill(
-                      label: _audiences[i],
-                      selected: _selectedAudience == _audiences[i],
-                      onTap: () =>
-                          setState(() => _selectedAudience = _audiences[i]),
-                    ),
-                  ),
-                ],
-              ],
+            const SizedBox(height: 16),
+            const Text(
+              'New announcement',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
             ),
             const SizedBox(height: 16),
-
-            // Title input
-            const Text(
-              'Title',
-              style: TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-            const SizedBox(height: 6),
             TextField(
               controller: _titleCon,
-              textCapitalization: TextCapitalization.sentences,
-              textInputAction: TextInputAction.next,
-              cursorColor: Colors.teal,
-              style: const TextStyle(color: Colors.white, fontSize: 15),
-              decoration:
-                  _fieldDecoration('e.g. Scheduled maintenance on Dec 12'),
+              style: const TextStyle(color: Colors.white),
+              decoration: _fieldDecoration('Title'),
               onChanged: (_) {
                 if (_errorText != null) setState(() => _errorText = null);
               },
             ),
-            const SizedBox(height: 14),
-
-            // Message input
-            const Text(
-              'Message',
-              style: TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-            const SizedBox(height: 6),
+            if (_errorText != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _errorText!,
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+              ),
+            ],
+            const SizedBox(height: 12),
             TextField(
               controller: _messageCon,
-              minLines: 3,
-              maxLines: 5,
-              textCapitalization: TextCapitalization.sentences,
-              cursorColor: Colors.teal,
-              style: const TextStyle(color: Colors.white, fontSize: 15),
-              decoration: _fieldDecoration('Write what users should know'),
-              onChanged: (_) {
-                if (_errorText != null) setState(() => _errorText = null);
-              },
+              style: const TextStyle(color: Colors.white),
+              maxLines: 4,
+              decoration: _fieldDecoration('Message'),
             ),
             const SizedBox(height: 16),
-
-            // Delivery option
-            const SectionLabel('DELIVERY'),
-            Row(
-              children: [
-                Expanded(
-                  child: _ModalPill(
-                    label: 'Publish now',
-                    selected: _selectedStatus == AnnouncementStatus.published,
-                    onTap: () => setState(
-                      () => _selectedStatus = AnnouncementStatus.published,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _ModalPill(
-                    label: 'Schedule',
-                    selected: _selectedStatus == AnnouncementStatus.scheduled,
-                    onTap: () => setState(
-                      () => _selectedStatus = AnnouncementStatus.scheduled,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _ModalPill(
-                    label: 'Draft',
-                    selected: _selectedStatus == AnnouncementStatus.draft,
-                    onTap: () => setState(
-                      () => _selectedStatus = AnnouncementStatus.draft,
-                    ),
-                  ),
-                ),
-              ],
+            const Text(
+              'Audience',
+              style: TextStyle(color: Colors.white70, fontSize: 13),
             ),
-
-            // Date & time picker row when "Schedule" is selected
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: _audiences.map((a) {
+                final selected = _selectedAudience == a;
+                return ChoiceChip(
+                  label: Text(a),
+                  selected: selected,
+                  onSelected: (_) => setState(() => _selectedAudience = a),
+                  selectedColor: AppColors.tealDark,
+                  labelStyle: TextStyle(
+                    color: selected ? Colors.white : Colors.white70,
+                    fontSize: 12,
+                  ),
+                  backgroundColor: Colors.transparent,
+                  side: BorderSide(
+                    color: selected ? Colors.teal : Colors.white24,
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Status',
+              style: TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: AnnouncementStatus.values.map((s) {
+                final selected = _selectedStatus == s;
+                final label = switch (s) {
+                  AnnouncementStatus.published => 'Publish now',
+                  AnnouncementStatus.scheduled => 'Schedule',
+                  AnnouncementStatus.draft => 'Draft',
+                };
+                return ChoiceChip(
+                  label: Text(label),
+                  selected: selected,
+                  onSelected: (_) => setState(() => _selectedStatus = s),
+                  selectedColor: AppColors.tealDark,
+                  labelStyle: TextStyle(
+                    color: selected ? Colors.white : Colors.white70,
+                    fontSize: 12,
+                  ),
+                  backgroundColor: Colors.transparent,
+                  side: BorderSide(
+                    color: selected ? Colors.teal : Colors.white24,
+                  ),
+                );
+              }).toList(),
+            ),
             if (_selectedStatus == AnnouncementStatus.scheduled) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               InkWell(
-                borderRadius: BorderRadius.circular(10),
                 onTap: _pickScheduleDateTime,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
-                    vertical: 12,
+                    vertical: 14,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.bg,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: Colors.white12),
                   ),
                   child: Row(
                     children: [
                       const Icon(
-                        Icons.schedule,
-                        color: Colors.tealAccent,
+                        Icons.calendar_today_outlined,
+                        color: Colors.white54,
                         size: 18,
                       ),
                       const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _formatSchedule(_scheduledAt),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                      const Text(
-                        'Change',
-                        style: TextStyle(
-                          color: Colors.tealAccent,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                      Text(
+                        _formatSchedule(_scheduledAt),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
                         ),
                       ),
                     ],
@@ -559,206 +544,15 @@ class _CreateAnnouncementModalState extends State<_CreateAnnouncementModal> {
                 ),
               ),
             ],
-
-            if (_errorText != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _errorText!,
-                style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: AppPrimaryButton(
+                label: primaryButtonLabel,
+                onPressed: _submit,
               ),
-            ],
-            const SizedBox(height: 18),
-
-            // Submit CTA
-            AppPrimaryButton(
-              label: primaryButtonLabel,
-              onPressed: _submit,
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ModalPill extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ModalPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.tealDark : Colors.transparent,
-      shape: StadiumBorder(
-        side: BorderSide(color: selected ? Colors.teal : Colors.white24),
-      ),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: SizedBox(
-          height: 36,
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 12.5,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// List Card & Status Badge
-// ---------------------------------------------------------------------------
-
-class _AnnouncementCard extends StatelessWidget {
-  final AdminAnnouncement announcement;
-  final VoidCallback onActionTap;
-
-  const _AnnouncementCard({
-    required this.announcement,
-    required this.onActionTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.teal.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: Colors.teal.withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.people_outline,
-                      size: 13,
-                      color: Colors.tealAccent,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      announcement.audience,
-                      style: const TextStyle(
-                        color: Colors.tealAccent,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              _StatusBadge(status: announcement.status),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            announcement.title,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            announcement.message,
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 13.5,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  announcement.footerLabel,
-                  style: const TextStyle(
-                    color: Colors.white54,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-              GestureDetector(
-                onTap: onActionTap,
-                child: Text(
-                  announcement.actionLabel,
-                  style: const TextStyle(
-                    color: Colors.tealAccent,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatusBadge extends StatelessWidget {
-  final AnnouncementStatus status;
-
-  const _StatusBadge({required this.status});
-
-  @override
-  Widget build(BuildContext context) {
-    final (label, color) = switch (status) {
-      AnnouncementStatus.scheduled => ('Scheduled', Colors.amber),
-      AnnouncementStatus.published => ('Published', Colors.tealAccent),
-      AnnouncementStatus.draft => ('Draft', Colors.white60),
-    };
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      decoration: BoxDecoration(
-        color: status == AnnouncementStatus.draft
-            ? Colors.white.withValues(alpha: 0.05)
-            : color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: status == AnnouncementStatus.draft
-              ? Colors.white24
-              : color.withValues(alpha: 0.65),
-        ),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 11.5,
-          fontWeight: FontWeight.w600,
         ),
       ),
     );

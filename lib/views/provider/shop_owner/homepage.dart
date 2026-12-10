@@ -17,6 +17,8 @@ import 'package:repairlink/models/shop_quote_request.dart';
 import 'package:repairlink/models/staff_member.dart';
 import 'package:repairlink/utils/formatters.dart';
 
+import 'package:repairlink/service/app_service.dart';
+
 /// Shop owner homepage: bottom nav + the four tabs.
 class ShopHome extends StatefulWidget {
   const ShopHome({super.key});
@@ -29,7 +31,9 @@ class _ShopHomeState extends State<ShopHome> {
   int _index = 0;
 
   // Updated by the quotes tab (number of new requests).
-  int _newQuotes = 3;
+  int _newQuotes = 0;
+
+  final _quotes = AppService().providerQuoteRequestsStream();
 
   void _goTo(int i) => setState(() => _index = i);
 
@@ -42,6 +46,7 @@ class _ShopHomeState extends State<ShopHome> {
           index: _index,
           children: [
             _Dashboard(
+              quotes: _quotes,
               onOpenJobs: () => _goTo(1),
               onOpenQuotes: () => _goTo(2),
             ),
@@ -85,8 +90,13 @@ String _peso(double v) {
 class _Dashboard extends StatelessWidget {
   final VoidCallback onOpenJobs;
   final VoidCallback onOpenQuotes;
+  final Stream<List<ShopQuoteRequest>> quotes;
 
-  const _Dashboard({required this.onOpenJobs, required this.onOpenQuotes});
+  const _Dashboard({
+    required this.quotes,
+    required this.onOpenJobs,
+    required this.onOpenQuotes,
+  });
 
   String _firstName() {
     final name = FirebaseAuth.instance.currentUser?.displayName?.trim() ?? '';
@@ -96,10 +106,6 @@ class _Dashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final newQuotes = shopQuoteRequestsCollection
-      .where((q) => q.status == 'New')
-      .take(2)
-      .toList();
     final activeRepairs =
       jobsCollection.where((j) => j.status == 'Repairing').take(2).toList();
 
@@ -128,10 +134,31 @@ class _Dashboard extends StatelessWidget {
         // New quote requests
         _SectionHeader(title: 'New quote requests', onSeeAll: onOpenQuotes),
         const SizedBox(height: 12),
-        for (final q in newQuotes) ...[
-          _QuoteCard(quote: q, onTap: onOpenQuotes),
-          const SizedBox(height: 12),
-        ],
+        StreamBuilder<List<ShopQuoteRequest>>(
+          stream: quotes,
+          builder: (context, snapshot) {
+            final newQuotes = (snapshot.data ?? const <ShopQuoteRequest>[])
+                .where((q) => q.status == 'New')
+                .take(2)
+                .toList();
+
+            if (newQuotes.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text('No new quote requests',
+                    style: TextStyle(color: Colors.white38)),
+              );
+            }
+            return Column(
+              children: [
+                for (final q in newQuotes) ...[
+                  _QuoteCard(quote: q, onTap: onOpenQuotes),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            );
+          },
+        ),
         const SizedBox(height: 12),
 
         // Active repairs

@@ -3,16 +3,15 @@ import 'package:repairlink/components/common/app_chips.dart';
 import 'package:repairlink/components/common/app_inputs.dart';
 import 'package:repairlink/components/common/empty_state.dart';
 import 'package:repairlink/components/custseacards.dart';
+import 'package:repairlink/data/dummy_data.dart' show categoriesCollection;
 import 'package:repairlink/models/provider_listing.dart';
+import 'package:repairlink/service/app_service.dart';
 import 'package:repairlink/theme/app_colors.dart';
 import 'package:repairlink/utils/snackbars.dart';
 import 'package:repairlink/views/customer/provider_detail/mainpage.dart';
 
-import 'package:repairlink/data/dummy_data.dart';
-
-
-/// Saved shops and technicians. Same layout as the search page, but the
-/// header says "Saved" and the list only holds providers the customer saved.
+/// Saved shops and technicians, read live from Firestore
+/// (users/{uid}.savedProviders).
 class SavedShopsTechnicians extends StatefulWidget {
   const SavedShopsTechnicians({super.key});
 
@@ -22,10 +21,12 @@ class SavedShopsTechnicians extends StatefulWidget {
 
 class _SavedShopsTechniciansState extends State<SavedShopsTechnicians> {
   final _searchCon = TextEditingController();
+  final AppService _service = AppService();
+  late final Stream<List<ProviderListing>> _saved =
+      _service.savedProvidersStream();
 
   String _filter = 'All';
   String? _category;
-
 
   @override
   void dispose() {
@@ -33,10 +34,10 @@ class _SavedShopsTechniciansState extends State<SavedShopsTechnicians> {
     super.dispose();
   }
 
-  List<ProviderListing> get _results {
+  List<ProviderListing> _filtered(List<ProviderListing> all) {
     final query = _searchCon.text.trim().toLowerCase();
 
-    return savedProvidersCollection.where((provider) {
+    return all.where((provider) {
       if (_filter == 'Shops' && provider.type != 'Shop') return false;
       if (_filter == 'Technicians' && provider.type != 'Technician') {
         return false;
@@ -51,8 +52,16 @@ class _SavedShopsTechniciansState extends State<SavedShopsTechnicians> {
     }).toList();
   }
 
-  String _formatKm(double km) {
-    return km == km.roundToDouble() ? '${km.toInt()} km' : '$km km';
+  String _meta(ProviderListing p) {
+    final parts = <String>[
+      p.type,
+      if (p.rating > 0) p.rating.toStringAsFixed(1),
+      if (p.distanceKm > 0)
+        p.distanceKm == p.distanceKm.roundToDouble()
+            ? '${p.distanceKm.toInt()} km'
+            : '${p.distanceKm} km',
+    ];
+    return parts.join(' · ');
   }
 
   void _openProvider(ProviderListing provider) {
@@ -91,10 +100,8 @@ class _SavedShopsTechniciansState extends State<SavedShopsTechnicians> {
                   ),
                 ),
                 ListTile(
-                  title: const Text(
-                    'All categories',
-                    style: TextStyle(color: Colors.white),
-                  ),
+                  title: const Text('All categories',
+                      style: TextStyle(color: Colors.white)),
                   trailing: _category == null
                       ? const Icon(Icons.check, color: Colors.teal)
                       : null,
@@ -102,10 +109,8 @@ class _SavedShopsTechniciansState extends State<SavedShopsTechnicians> {
                 ),
                 for (final category in categoriesCollection)
                   ListTile(
-                    title: Text(
-                      category,
-                      style: const TextStyle(color: Colors.white),
-                    ),
+                    title: Text(category,
+                        style: const TextStyle(color: Colors.white)),
                     trailing: _category == category
                         ? const Icon(Icons.check, color: Colors.teal)
                         : null,
@@ -119,16 +124,11 @@ class _SavedShopsTechniciansState extends State<SavedShopsTechnicians> {
     );
 
     if (picked == null) return;
-
-    setState(() {
-      _category = picked.isEmpty ? null : picked;
-    });
+    setState(() => _category = picked.isEmpty ? null : picked);
   }
 
   @override
   Widget build(BuildContext context) {
-    final results = _results;
-
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -180,11 +180,7 @@ class _SavedShopsTechniciansState extends State<SavedShopsTechnicians> {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 children: [
-                  for (final filter in const [
-                    'All',
-                    'Shops',
-                    'Technicians',
-                  ]) ...[
+                  for (final filter in const ['All', 'Shops', 'Technicians']) ...[
                     AppFilterChip(
                       label: filter,
                       selected: _filter == filter,
@@ -201,40 +197,58 @@ class _SavedShopsTechniciansState extends State<SavedShopsTechnicians> {
                 ],
               ),
             ),
-
             const SizedBox(height: 16),
 
             // Saved results
             Expanded(
-              child: results.isEmpty
-                  ? const EmptyState(
+              child: StreamBuilder<List<ProviderListing>>(
+                stream: _saved,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(
+                      child: CircularProgressIndicator(color: Colors.teal),
+                    );
+                  }
+                  if (snapshot.hasError) {
+                    return EmptyState(
+                      icon: Icons.error_outline,
+                      title: 'Could not load saved providers',
+                      subtitle: '${snapshot.error}',
+                    );
+                  }
+
+                  final results = _filtered(snapshot.data ?? const []);
+                  if (results.isEmpty) {
+                    return const EmptyState(
                       icon: Icons.bookmark_border,
                       title: 'No saved shops or technicians',
-                      subtitle: 'Tap Save on a profile to find it here.',
-                    )
-                  : GridView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                      itemCount: results.length,
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 16,
-                        childAspectRatio: 0.62,
-                      ),
-                      itemBuilder: (context, index) {
-                        final provider = results[index];
+                      subtitle: 'Tap Favorite on a profile to find it here.',
+                    );
+                  }
 
-                        return CustSearchCard(
-                          name: provider.name,
-                          specialty: provider.specialty,
-                          meta:
-                              '${provider.type} · ${provider.rating} · ${_formatKm(provider.distanceKm)}',
-                          imageUrl: provider.imageUrl,
-                          onTap: () => _openProvider(provider),
-                        );
-                      },
+                  return GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                    itemCount: results.length,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 16,
+                      childAspectRatio: 0.62,
                     ),
+                    itemBuilder: (context, index) {
+                      final provider = results[index];
+                      return CustSearchCard(
+                        name: provider.name,
+                        specialty: provider.specialty,
+                        meta: _meta(provider),
+                        imageUrl: provider.imageUrl,
+                        onTap: () => _openProvider(provider),
+                      );
+                    },
+                  );
+                },
+              ),
             ),
           ],
         ),

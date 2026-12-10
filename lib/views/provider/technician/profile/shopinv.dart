@@ -6,6 +6,7 @@ import 'package:repairlink/components/common/section_label.dart';
 import 'package:repairlink/data/dummy_data.dart';
 import 'package:repairlink/models/provider_listing.dart';
 import 'package:repairlink/models/staff_request.dart';
+import 'package:repairlink/service/app_service.dart';
 import 'package:repairlink/theme/app_colors.dart';
 import 'package:repairlink/utils/formatters.dart';
 import 'package:repairlink/utils/snackbars.dart';
@@ -14,14 +15,6 @@ import 'package:repairlink/utils/snackbars.dart';
 String _agoLabel(DateTime t) {
   final ago = timeAgo(t);
   return ago == 'now' ? 'just now' : '$ago ago';
-}
-
-/// The shop's listing, used for its specialty and distance (null if unknown).
-ProviderListing? _shopByName(String name) {
-  for (final p in providersCollection) {
-    if (p.name == name) return p;
-  }
-  return null;
 }
 
 /// Technician "Shop invitations" page: invites from shops and requests the
@@ -39,6 +32,25 @@ class TechShopInvitations extends StatefulWidget {
 class _TechShopInvitationsState extends State<TechShopInvitations> {
   // TODO: load these from Firestore instead of the sample data.
   final List<StaffRequest> _requests = [...techShopRequestsCollection];
+
+  // shop name -> listing, loaded from Firestore
+  Map<String, ProviderListing> _shops = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadShops();
+  }
+
+  Future<void> _loadShops() async {
+    try {
+      final all = await AppService().fetchProviders();
+      if (!mounted) return;
+      setState(() => _shops = {for (final p in all) p.name: p});
+    } catch (_) {
+      // Cards just won't show the specialty and distance.
+    }
+  }
 
   void _remove(StaffRequest request, String message) {
     // TODO: update the request in Firestore.
@@ -98,6 +110,7 @@ class _TechShopInvitationsState extends State<TechShopInvitations> {
                           for (final r in invites) ...[
                             _InviteCard(
                               request: r,
+                              shop: _shops[r.name],
                               onDecline: () => _remove(
                                 r,
                                 'Invite from ${r.name} declined.',
@@ -161,11 +174,13 @@ class _TechShopInvitationsState extends State<TechShopInvitations> {
 /// An invite from a shop: details, message and Decline / Accept.
 class _InviteCard extends StatelessWidget {
   final StaffRequest request;
+  final ProviderListing? shop;
   final VoidCallback onDecline;
   final VoidCallback onAccept;
 
   const _InviteCard({
     required this.request,
+    required this.shop,
     required this.onDecline,
     required this.onAccept,
   });
@@ -173,11 +188,11 @@ class _InviteCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = request;
-    final shop = _shopByName(r.name);
+    final shop = this.shop;
     final message = r.message ?? '';
     final subtitle = [
-      if (shop != null) shop.specialty,
-      if (shop != null) '${shop.distanceKm} km',
+      if (shop != null && shop.specialty.isNotEmpty) shop.specialty,
+      if (shop != null && shop.distanceKm > 0) '${shop.distanceKm} km',
       _agoLabel(r.createdAt),
     ].join(' · ');
 

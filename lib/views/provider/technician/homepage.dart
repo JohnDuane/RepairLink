@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:repairlink/components/common/app_card.dart';
 import 'package:repairlink/components/common/empty_state.dart';
 import 'package:repairlink/components/common/stat_box.dart';
+import 'package:repairlink/components/post_business_card.dart';
 import 'package:repairlink/components/techbotnav.dart';
 import 'package:repairlink/theme/app_colors.dart';
 import 'package:repairlink/utils/formatters.dart';
@@ -15,9 +16,9 @@ import 'package:repairlink/data/dummy_data.dart';
 import 'package:repairlink/models/shop_job.dart';
 import 'package:repairlink/models/shop_quote_request.dart';
 
+import 'package:repairlink/service/app_service.dart';
+
 /// Technician homepage: bottom nav + the four tabs.
-///
-/// Only Home is built so far. Jobs, Quotes and Profile show a placeholder.
 class TechHome extends StatefulWidget {
   const TechHome({super.key});
 
@@ -29,8 +30,10 @@ class _TechHomeState extends State<TechHome> {
   int _index = 0;
 
   // Updated by the quotes tab (number of new requests).
-  int _newQuotes =
-    techQuoteRequestsCollection.where((q) => q.status == 'New').length;
+  int _newQuotes = 0;
+
+  // Single subscription shared by the dashboard preview and the badge.
+  final _quotes = AppService().providerQuoteRequestsStream();
 
   void _goTo(int i) => setState(() => _index = i);
 
@@ -42,20 +45,17 @@ class _TechHomeState extends State<TechHome> {
         child: IndexedStack(
           index: _index,
           children: [
-
             _Dashboard(
+              quotes: _quotes,
               onOpenJobs: () => _goTo(1),
               onOpenQuotes: () => _goTo(2),
             ),
-
             const TechJobs(),
-
             TechQuotes(
               onNewChanged: (n) {
                 if (n != _newQuotes) setState(() => _newQuotes = n);
               },
             ),
-
             const TechProfile(),
           ],
         ),
@@ -85,11 +85,16 @@ String _peso(double v) {
 class _Dashboard extends StatelessWidget {
   final VoidCallback onOpenJobs;
   final VoidCallback onOpenQuotes;
+  final Stream<List<ShopQuoteRequest>> quotes;
 
   /// How many quote requests and repairs the dashboard previews.
   static const _previewCount = 1;
 
-  const _Dashboard({required this.onOpenJobs, required this.onOpenQuotes});
+  const _Dashboard({
+    required this.quotes,
+    required this.onOpenJobs,
+    required this.onOpenQuotes,
+  });
 
   String _firstName() {
     final name = FirebaseAuth.instance.currentUser?.displayName?.trim() ?? '';
@@ -99,10 +104,6 @@ class _Dashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final newQuotes = techQuoteRequestsCollection
-        .where((q) => q.status == 'New')
-        .take(_previewCount)
-        .toList();
     final activeRepairs = techJobsCollection
         .where((j) => j.status == 'Repairing')
         .take(_previewCount)
@@ -126,6 +127,8 @@ class _Dashboard extends StatelessWidget {
         ),
         const SizedBox(height: 24),
 
+        const PostBusinessCard(),
+
         // Earnings
         const _EarningsCard(
           amount: techEarningsThisMonth,
@@ -136,13 +139,27 @@ class _Dashboard extends StatelessWidget {
         // New quote requests
         _SectionHeader(title: 'New quote requests', onSeeAll: onOpenQuotes),
         const SizedBox(height: 12),
-        if (newQuotes.isEmpty)
-          const _EmptyNote('No new quote requests')
-        else
-          for (final q in newQuotes) ...[
-            _QuoteCard(quote: q, onTap: onOpenQuotes),
-            const SizedBox(height: 12),
-          ],
+        StreamBuilder<List<ShopQuoteRequest>>(
+          stream: quotes,
+          builder: (context, snapshot) {
+            final newQuotes = (snapshot.data ?? const <ShopQuoteRequest>[])
+                .where((q) => q.status == 'New')
+                .take(_previewCount)
+                .toList();
+
+            if (newQuotes.isEmpty) {
+              return const _EmptyNote('No new quote requests');
+            }
+            return Column(
+              children: [
+                for (final q in newQuotes) ...[
+                  _QuoteCard(quote: q, onTap: onOpenQuotes),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            );
+          },
+        ),
         const SizedBox(height: 12),
 
         // Active repairs
@@ -408,41 +425,6 @@ class _RepairCard extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Stand-in for tabs that are not built yet (Jobs, Quotes, Profile).
-class _PlaceholderTab extends StatelessWidget {
-  final String title;
-  final IconData icon;
-
-  const _PlaceholderTab({required this.title, required this.icon});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-          child: Text(
-            title,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-        Expanded(
-          child: EmptyState(
-            icon: icon,
-            title: '$title is coming soon',
-            subtitle: 'This tab is not built yet.',
-          ),
-        ),
-      ],
     );
   }
 }

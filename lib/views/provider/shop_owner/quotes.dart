@@ -7,8 +7,7 @@ import 'package:repairlink/components/common/photo_strip.dart';
 import 'package:repairlink/theme/app_colors.dart';
 import 'package:repairlink/utils/snackbars.dart';
 import 'package:repairlink/models/shop_quote_request.dart';
-
-import 'package:repairlink/data/dummy_data.dart';
+import 'package:repairlink/service/app_service.dart';
 
 String _peso(double v) {
   final s = v.toStringAsFixed(0);
@@ -42,26 +41,25 @@ class ShopQuotes extends StatefulWidget {
 }
 
 class _ShopQuotesState extends State<ShopQuotes> {
-  static const _filters = ['New', 'Quoted', 'Accepted', 'Declined'];
+  static const _filters = [
+    'New',
+    'Quoted',
+    'Accepted',
+    'Declined',
+    'In Progress'
+  ];
 
   String _filter = 'New';
 
-  // TODO: replace with Firestore quote requests.
-  late List<ShopQuoteRequest> _requests;
+  final _service = AppService();
+  late final Stream<List<ShopQuoteRequest>> _requests =
+      _service.providerQuoteRequestsStream();
 
-  @override
-  void initState() {
-    super.initState();
+  int _count(List<ShopQuoteRequest> list, String status) =>
+      list.where((r) => r.status == status).length;
 
-    _requests = [...shopQuoteRequestsCollection];
-
-    WidgetsBinding.instance.addPostFrameCallback((_) => _reportNew());
-  }
-
-  int _count(String status) =>
-      _requests.where((r) => r.status == status).length;
-
-  void _reportNew() => widget.onNewChanged?.call(_count('New'));
+  void _reportNew(List<ShopQuoteRequest> list) =>
+      widget.onNewChanged?.call(_count(list, 'New'));
 
   Future<void> _openEstimate(ShopQuoteRequest request) async {
     final result = await showModalBottomSheet<(double, String, String, String)>(
@@ -77,75 +75,113 @@ class _ShopQuotesState extends State<ShopQuotes> {
 
     if (result == null || !mounted) return;
 
-    // TODO: save the estimate to Firestore.
-    setState(() {
-      _requests = [
-        for (final q in _requests)
-          q.id == request.id
-              ? q.copyWith(
-                  status: 'Quoted',
-                  price: result.$1,
-                  eta: result.$2,
-                  warranty: result.$3,
-                  note: result.$4,
-                )
-              : q,
-      ];
-    });
-    _reportNew();
-    showAppSnack(context, 'Estimate sent.');
+    try {
+      await _service.sendQuoteEstimate(
+        quoteId: request.id,
+        price: result.$1,
+        eta: result.$2,
+        warranty: result.$3,
+        note: result.$4,
+      );
+      if (!mounted) return;
+      showAppSnack(context, 'Estimate sent.');
+    } catch (e) {
+      debugPrint('Send estimate error: $e');
+      if (mounted) {
+        showAppSnack(context, 'Could not send estimate. Try again.');
+      }
+    }
+  }
+
+  Future<void> _startRepair(ShopQuoteRequest request) async {
+    try {
+      await _service.startRepairFromQuote(
+        quoteId: request.id,
+        device: request.device,
+      );
+      if (!mounted) return;
+      showAppSnack(context, 'Repair started. Check your Jobs tab.');
+    } catch (e) {
+      debugPrint('Start repair error: $e');
+      if (mounted) {
+        showAppSnack(context, 'Could not start repair. Try again.');
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final results = _requests.where((r) => r.status == _filter).toList()
-      ..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+    return StreamBuilder<List<ShopQuoteRequest>>(
+      stream: _requests,
+      builder: (context, snapshot) {
+        final list = snapshot.data ?? const <ShopQuoteRequest>[];
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _reportNew(list);
+        });
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Header
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, 12),
-          child: Text(
-            'Quote requests',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
+        final results = list.where((r) => r.status == _filter).toList()
+          ..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Header
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Text(
+                'Quote requests',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
-          ),
-        ),
 
-        // Filter chips
-        SizedBox(
-          height: 36,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: _filters.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (context, i) {
-              final f = _filters[i];
-              return AppFilterChip(
-                label: '$f (${_count(f)})',
-                selected: _filter == f,
-                onTap: () => setState(() => _filter = f),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 12),
+            // Filter chips
+            SizedBox(
+              height: 36,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: _filters.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (context, i) {
+                  final f = _filters[i];
+                  return AppFilterChip(
+                    label: '$f (${_count(list, f)})',
+                    selected: _filter == f,
+                    onTap: () => setState(() => _filter = f),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
 
-        // List
-        Expanded(
-          child: results.isEmpty
-              ? EmptyState(
-                  icon: Icons.description_outlined,
-                  title: 'No ${_filter.toLowerCase()} requests',
-                  subtitle: 'Requests from customers will show up here.',
-                )
-              : ListView.separated(
+            // List
+            Expanded(
+              child: () {
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData) {
+                  return const Center(
+                    child: CircularProgressIndicator(color: Colors.teal),
+                  );
+                }
+                if (snapshot.hasError) {
+                  return const EmptyState(
+                    icon: Icons.error_outline,
+                    title: 'Could not load your quotes',
+                    subtitle: 'Check your connection and try again.',
+                  );
+                }
+                if (results.isEmpty) {
+                  return EmptyState(
+                    icon: Icons.description_outlined,
+                    title: 'No ${_filter.toLowerCase()} requests',
+                    subtitle: 'Requests from customers will show up here.',
+                  );
+                }
+                return ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                   itemCount: results.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 12),
@@ -155,13 +191,15 @@ class _ShopQuotesState extends State<ShopQuotes> {
                       request: r,
                       onSendEstimate: () => _openEstimate(r),
                       onMessage: () => showComingSoon(context, 'Message'),
-                      onStartRepair: () =>
-                          showComingSoon(context, 'Start repair'),
+                      onStartRepair: () => _startRepair(r),
                     );
                   },
-                ),
-        ),
-      ],
+                );
+              }(),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -309,6 +347,24 @@ class _QuoteCard extends StatelessWidget {
               ],
             ),
           ],
+
+          // Declined: label
+          if (r.status == 'Declined') ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Customer declined',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+          ],
+
+          // In Progress: label
+          if (r.status == 'In Progress') ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Repair in progress',
+              style: TextStyle(color: Colors.teal, fontSize: 12),
+            ),
+          ],
         ],
       ),
     );
@@ -403,8 +459,6 @@ class _EstimateSheetState extends State<_EstimateSheet> {
     final eta = _etaCon.text.trim();
     final validPrice = price != null && price > 0;
 
-    // Errors show under the fields, since a snackbar would be hidden
-    // behind this sheet.
     setState(() {
       _priceError = validPrice ? null : 'Enter a valid price';
       _etaError = eta.isEmpty ? 'Enter the repair time' : null;
@@ -453,7 +507,6 @@ class _EstimateSheetState extends State<_EstimateSheet> {
           ),
           const SizedBox(height: 14),
 
-          // Customer photos
           _label(
             r.photoUrls.isEmpty
                 ? 'No photos from the customer'

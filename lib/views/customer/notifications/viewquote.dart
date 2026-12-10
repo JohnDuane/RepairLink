@@ -3,6 +3,7 @@ import 'package:repairlink/components/common/app_buttons.dart';
 import 'package:repairlink/components/common/app_card.dart';
 import 'package:repairlink/components/common/section_label.dart';
 import 'package:repairlink/models/quote_request.dart';
+import 'package:repairlink/service/app_service.dart';
 import 'package:repairlink/theme/app_colors.dart';
 import 'package:repairlink/utils/snackbars.dart';
 
@@ -29,18 +30,22 @@ String _warrantyLabel(String warranty) {
 class ViewQuotePage extends StatelessWidget {
   final QuoteRequest request;
 
-  const ViewQuotePage({super.key, required this.request});
+  ViewQuotePage({super.key, required this.request});
 
-  void _accept(BuildContext context) {
-    // TODO: update the quote status in Firestore.
-    showAppSnack(context, 'Quote accepted.');
-    Navigator.pop(context);
-  }
+  final AppService _service = AppService();
 
-  void _decline(BuildContext context) {
-    // TODO: update the quote status in Firestore.
-    showAppSnack(context, 'Quote declined.');
-    Navigator.pop(context);
+  Future<void> _respond(BuildContext context, bool accept) async {
+    try {
+      await _service.respondToQuote(quoteId: request.id, accept: accept);
+      if (!context.mounted) return;
+      showAppSnack(context, accept ? 'Quote accepted.' : 'Quote declined.');
+      Navigator.pop(context);
+    } catch (e) {
+      debugPrint('Respond to quote error: $e');
+      if (context.mounted) {
+        showAppSnack(context, 'Could not update the quote. Try again.');
+      }
+    }
   }
 
   @override
@@ -134,8 +139,8 @@ class ViewQuotePage extends StatelessWidget {
             // Actions
             _ActionBar(
               canAnswer: r.status == 'Quoted',
-              onDecline: () => _decline(context),
-              onAccept: () => _accept(context),
+              onDecline: () => _respond(context, false),
+              onAccept: () => _respond(context, true),
               onClose: () => Navigator.pop(context),
             ),
           ],
